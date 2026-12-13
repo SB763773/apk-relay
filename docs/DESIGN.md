@@ -1,0 +1,496 @@
+# APK 中转站 · 设计文档
+
+代号 `apk-relay` ｜ 版本 v0.1 ｜ 2026-12-13 ｜ 状态：设计待评审
+
+---
+
+## 1. 一句话定义
+
+> 一个**运行时管理器 + 启动壳**，把 APK 变成 Windows 上可双击运行的原生窗口应用，全程不出现模拟器主界面。
+
+它不是模拟器。模拟器给你一台虚拟手机；这个项目只给你「一个应用窗口」，把 Android 运行时藏进后台。这是它和 BlueStacks / 雷电 / MuMu 在产品形态上的根本区别，也是全部价值主张。
+
+### 必须承认的物理边界
+
+APK 不是可执行文件，是「dex 字节码 + 资源 + native so」的容器，必须有 ART 虚拟机和 Android framework 托着。所以：
+
+- ✅ 「不装模拟器软件、看不到模拟器界面」——可做到
+- ❌ 「不经过任何 Android 运行时」——不存在，任何方案都做不到
+
+本文档后面所有设计，都是在「运行时必然存在」这个前提下，把它藏好、并把性能压到硬件允许的上限。
+
+---
+
+## 2. 目标与非目标
+
+### 目标
+
+| 编号 | 目标 | 可验证方式 |
+|---|---|---|
+| G1 | 双击 APK → 自动安装 → 独立窗口启动，无模拟器桌面 | 手动验收 |
+| G2 | 同架构硬件虚拟化直跑，CPU 侧损耗 ≤10% | 基准对比 |
+| G3 | 桌面 / 开始菜单快捷方式，图标从 APK 内提取 | 截图验收 |
+| G4 | 宿主机共享目录与 Android 双向实时同步 | 写入互通测试 |
+| G5 | 多应用共享同一运行时，二次启动 <3s | 计时 |
+| G6 | 窗口尺寸按应用记忆，可拖动缩放全屏 | 手动验收 |
+
+### 非目标（写死，避免范围蔓延）
+
+| 编号 | 不做 | 原因 |
+|---|---|---|
+| N1 | 不做 ARM 镜像 | x86 宿主跑 ARM 镜像要指令翻译，性能自杀 |
+| N2 | 不承诺手游满帧 | GPU 转换损耗是结构性天花板，见 §7 |
+| N3 | 不做多开挂机 / 脚本外挂 | 反虚拟化检测，封号风险 |
+| N4 | 不做云手机 / 串流服务器 | 与「用本机性能」的诉求冲突 |
+| N5 | 不做应用商店 | 不是分发平台 |
+
+---
+
+## 3. 环境基线（实测，2026-12）
+
+```
+厂商型号   MECHREVO JIGUANG Series（机械革命 极光）
+CPU        i7-13700HX  16C / 24T
+GPU        RTX 5060 Laptop 8GB + Intel UHD（单 dGPU 笔记本）
+内存       15.7 GB
+系统       Windows 10 Home China（EditionID CoreCountrySpecific）
+           build 26300.9974 / 26H2
+BIOS       N.1.33MRO54（2026-03）
+```
+
+### 3.1 关键诊断：VT-x 被 VBS 独占（**本项目最重要的前置条件**）
+
+| 指标 | 实测值 | 含义 |
+|---|---|---|
+| `HypervisorPresent` | `True` | 已有 hypervisor 在运行 |
+| `VBS_Status` | `2` | 基于虚拟化的安全：已启用且正在运行 |
+| `HVCI_Enabled` | `1` | 内存完整性开启，正在占用 VT |
+| `VTfirmwareEnabled` | `False` | **假象** |
+| `VMMonitorModeExtensions` | `False` | **假象** |
+| `SLAT` | `False` | **假象** |
+
+**结论**：VT-x 在 BIOS 中本来就是开启的（否则 hypervisor 起不来）。三个 `False` 是 Hyper-V hypervisor 接管 VT 后 Windows 撤走分配的必然结果。
+
+**因此**：不需要进 BIOS。需要做的是把 VT 从 VBS 手里释放出来：
+
+```powershell
+# 管理员 PowerShell
+bcdedit /set hypervisorlaunchtype off
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity" /v Enabled /t REG_DWORD /d 0 /f
+# 或：Windows 安全中心 → 设备安全性 → 内核隔离详细信息 → 内存完整性 → 关闭
+```
+
+重启后应有 `HypervisorPresent=False`、`VBS_Status=0`、`VTfirmwareEnabled=True`。
+
+**副作用**：WSL2 / Docker Desktop / Windows 沙盒失效（本机均未安装，无影响）；内存完整性防护消失（安全边际降低，需用户知晓并确认）。
+
+### 3.2 家庭版限制
+
+`Microsoft-Hyper-V-All` 本机**不存在**（不是关闭，是家庭版无此组件）。因此：
+
+- 走不了 Hyper-V 的 GPU-PV（GPU 半虚拟化）
+- 走不了 Linux 宿主 + VFIO 直通（单 dGPU 笔记本，直通后宿主只剩核显，其他项目全废）
+
+**这两条是「手游满性能」的唯一出路，本机都堵死。**
+
+---
+
+## 4. 技术路线决策
+
+### 4.1 加速层：AEHD 与 WHPX 互斥，二选一
+
+| | 路线 A：AEHD | 路线 B：WHPX |
+|---|---|---|
+| 全称 | Android Emulator Hypervisor Driver | Windows Hypervisor Platform |
+| 前提 | **关闭** VBS / hypervisor（§3.1） | **保留** hypervisor 运行 |
+| 加速方式 | 直接拿 VT-x，独占 | 通过 Hyper-V API 间接 |
+| 性能 | 最高 | 略低 5–15% |
+| 安全 | 失去内存完整性 | 保留内存完整性 |
+| 兼容性 | 需运行在 qemu2（Android Emulator 分支） | 主线 QEMU 可用 |
+| 家庭版 | ✅ 可用 | 需启用 `HypervisorPlatform` 功能，可行 |
+
+**决策：选 A（AEHD）。** 理由：本项目唯一诉求是性能上限，内存完整性对游戏场景无实际收益；且 AEHD 已被同类项目验证。
+
+> **M0 起步例外**：首次验证建议先启用 `HypervisorPlatform` 走 **WHPX**（保留内存完整性，不牺牲系统安全），把 gfxstream 与多显示的结论先拿到。M0 通过、且确认要追极限帧率时，再转 AEHD 做对比。两条路互斥，各需一次重启。
+> 启用 WHPX：`dism /online /enable-feature /featurename:HypervisorPlatform /all /norestart`（家庭版可行性待实测，失败则只能走 AEHD）
+
+> 注意：主线 QEMU 不认识 AEHD——AEHD 是 Google 为 qemu2（Android Emulator）写的。因此运行时引擎必须用 **cmdline-tools 里的 `emulator.exe`**，而不是社区版 QEMU。这决定了 §5 的依赖清单。
+
+### 4.2 图形栈：gfxstream 而非 virgl（**性能关键**）
+
+这条比加速层更重要。通用 QEMU 走 `virtio-gpu + virgl`（guest mesa → 宿主 GL），链路长、Vulkan 缺失，3D 基本废掉。
+
+Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest 的 GLES/Vulkan 调用通过共享内存**直接转发到宿主 D3D/ANGLE**，中间没有指令翻译层。这是它能跑 3D 游戏而通用 QEMU 不能的根本原因。
+
+| 图形后端 | 3D 可用性 |
+|---|---|
+| `-gpu host`（gfxstream → D3D11/ANGLE） | ✅ 主选，走 RTX 5060 |
+| `-gpu swiftshader_indirect` | 软件渲染，兜底，仅 2D 可用 |
+| `-gpu guest`（virgl） | ❌ 不采用 |
+
+### 4.3 显示：headless + scrcpy，不用虚拟显示器
+
+运行时以 `-no-window` 启动，Android 内部照常渲染；壳层通过 scrcpy 协议（MediaCodec H.264 → adb 通道 → 宿主硬解）把画面拉进自绘窗口。
+
+好处：与 QEMU 图形栈解耦、支持多应用并行窗口、可任意裁剪/缩放、不产生可见的「虚拟手机屏幕」。
+
+### 4.4 壳层：Electron
+
+| 候选 | 决策 | 理由 |
+|---|---|---|
+| **Electron** | ✅ 采用 | 生态成熟；ApkStart 同构可参考；本机已有 node 22.23.4；`node:child_process` 管 QEMU/adb 顺手 |
+| Tauri | ❌ | 体积最优（3MB vs 100MB+），但需 Rust 工具链，本机未装，成本超收益 |
+| PySide6 | ❌ | 会引入 Python 运行时双栈，打包复杂 |
+
+---
+
+## 5. 架构
+
+```
+┌─ Windows 桌面 ────────────────────────────────────────┐
+│                                                        │
+│  apk-relay（Electron 壳）                              │
+│   ├─ provisioner   依赖下载 / 校验 / 版本管理            │
+│   ├─ runtime-host  emulator 生命周期、AVD 创建           │
+│   ├─ apk-inspector AndroidManifest(binary XML) 解析      │
+│   │                ├ 包名 / 版本 / minSdk               │
+│   │                ├ 架构列表（x86_64 / arm64-v8a）      │
+│   │                └ 图标资源提取 → 多尺寸 PNG/ICO      │
+│   ├─ session-mgr   adb install / am start / 进程映射     │
+│   ├─ display       每应用一个窗口，内嵌 scrcpy 视频流    │
+│   ├─ shell-bridge  快捷方式、APK 文件关联、开始菜单      │
+│   └─ file-bridge   共享目录双向同步（按需 polling）      │
+│                    │                                    │
+└────────────────────┼────────────────────────────────────┘
+                     │ adb (tcp 5555 / localhost)
+┌────────────────────▼────────────────────────────────────┐
+│  Android x86_64 guest  (emulator -no-window + AEHD)     │
+│   SurfaceFlinger ─ gfxstream ──► 宿主 D3D11 / RTX 5060  │
+│   MediaCodec(avc) ──► adb 通道 ──► 壳层硬解 → 窗口      │
+└──────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 6. 关键流程
+
+### 6.1 首次部署
+
+```
+检测 VT 状态（§3.1 三项）
+ ├ 未释放 → 引导用户关闭内存完整性并重启，流程中止
+ ├ AEHD 未装 → 安装（需管理员，一次）
+ └ 镜像缺失 → 下载 system-image x86_64（约 1.2GB，断点续传 + SHA256 校验）
+avdmanager create avd --name relay --package "system-images;android-14;default;x86_64" --device pixel_6
+emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
+轮询 adb wait-for-device → getprop sys.boot_completed == 1
+标记 runtime-ready，常驻后台
+```
+
+### 6.2 安装 APK
+
+```
+拖入 / 双击 APK
+ → 解析 Manifest：包名、ABI 列表、minSdk、targetSdk
+ → 若不含 x86_64 且不含 x86：
+     提示「纯 ARM 应用，需 ndk_translation 转译，性能与稳定性不保证」
+     （可选：自动注入 libndk_translation）
+ → adb install -r -g
+ → 提取图标 → 生成桌面 + 开始菜单快捷方式（程序\apk-relay\）
+ → 注册 .apk 文件关联
+```
+
+### 6.3 启动应用
+
+```
+快捷方式启动（传入包名）
+ → 运行时未就绪？先拉起（二次启动 <3s）
+ → am start -n <pkg>/<launcher activity>
+ → scrcpy --serial localhost:5555 --window-title=<应用名> --max-size=1280
+ → 窗口按包名读取记忆尺寸，还原上次位置
+```
+
+### 6.4 回收
+
+```
+窗口全关闭 → 空闲计时（默认 10 分钟）
+ → 超时则 suspend AVD / 关闭 emulator 进程，释放内存
+ → 下次启动重新冷启（首次 <15s）
+```
+
+---
+
+## 7. 性能模型
+
+### 7.1 损耗拆解
+
+| 环节 | 损耗 | 能否消除 |
+|---|---|---|
+| 软件渲染（VT 未释放） | 帧率崩到 10% 以下 | ✅ §3.1 释放 VT 即消除 |
+| ARM so → x86 指令翻译 | 20–60% | ⚠️ 用 x86_64 镜像可避免绝大多数；纯 ARM 应用仍需 `libndk_translation`，无法消除 |
+| 图形栈转换（gfxstream → D3D11） | 15–30% | ⚠️ 结构性，业界最优也只能压到这里 |
+| 同架构硬件虚拟化（AEHD） | 5–10% | 必要成本 |
+| H.264 编解码（scrcpy） | 延迟 15–40ms | 可调 `--max-size` / 码率权衡 |
+
+### 7.2 分场景预期（本机，经验量级）
+
+| 场景 | 预期可用度 | 说明 |
+|---|---|---|
+| 聊天 / 阅读 / 网盘 / 办公 | **90–95%** | 几乎无感，这是本项目的主战场 |
+| 短视频 / 信息流 | **85–90%** | 视频解码走宿主硬解，流畅 |
+| 2D 游戏 / 卡牌 | **75–85%** | gfxstream 足够 |
+| 3D 手游（绝区零 / 三角洲类） | **50–75%**，且**兼容性风险高** | 需实测；反外挂检测可能直接拦截 |
+
+> 与商业模拟器的差距主要在图形栈工程积累（MuMu 打磨五年）。自建方案的合理目标是「够用 + 干净」，不是「跑赢 MuMu」。
+
+---
+
+## 8. 风险登记
+
+| ID | 风险 | 概率 | 影响 | 对策 |
+|---|---|---|---|---|
+| R1 | VT 被 VBS 独占，AEHD 装不上 | **已发生** | 阻塞 | §3.1 释放流程，首次启动强制检测 |
+| R2 | AEHD 与 Hyper-V 互斥，用户同时开 WSL2/Docker 会冲突 | 高 | 中 | 启动时检测 `HypervisorPresent`，冲突则明确报错 |
+| R3 | 纯 ARM APK 需转译，兼容性差 | 高 | 中 | 安装前解析 ABI 并给出明确预警，不静默失败 |
+| R4 | 手游反虚拟化检测 → 封号 | 中 | **高** | 文档明示；对带反外挂的游戏不承诺可用 |
+| R5 | 家庭版无 Hyper-V，GPU-PV/直通路线不可用 | 已确认 | 高 | 已放弃该路线，见 §3.2 |
+| R6 | 15.7GB 内存，运行时分配过大会挤爆宿主 | 中 | 中 | 默认 4GB，可调 2–8GB；空闲回收 |
+| R7 | gfxstream 在 RTX 50 系驱动上表现未知 | 中 | 高 | M0 阶段先做单点验证，不通过则降级 swiftshader |
+| R8 | 系统镜像分发体积大（1.2GB+）且含 Google 组件合规问题 | 中 | 中 | 用 AOSP default 镜像，首次运行按需下载而非内置 |
+
+---
+
+## 9. 里程碑
+
+| 阶段 | 交付 | 出口条件 |
+|---|---|---|
+| **M0 底座验证** | VT 释放 + AEHD + emulator 手动启动 Android | `adb devices` 能连上，`gfxstream` 正常出画面，3D 场景帧率实测有数字 |
+| **M1 最小可用** | 命令行装 APK + scrcpy 独立窗口 | 一条命令从 APK 到可交互窗口 |
+| **M2 壳层** | Electron 壳 + 快捷方式 + 图标 + 文件关联 | 双击 APK 全流程无手工介入 |
+| **M3 体验** | 窗口记忆 + 文件桥 + 空闲回收 + 多应用并行 | G1–G6 全达标 |
+| **M4 分发** | 安装器（含依赖自举） | 干净机器一键装完 |
+
+**M0 是决策点**：若 gfxstream 在 RTX 5060 上跑不出可用帧率，整个方案的性能预期要下调，需回头重新评估是否值得继续（届时备用方案见 §12）。
+
+---
+
+## 10. 验收标准
+
+| 指标 | 阈值 |
+|---|---|
+| 冷启动到可交互（已部署） | < 15s |
+| 二次启动（运行时常驻） | < 3s |
+| 安装 50MB APK | < 10s |
+| 2D 应用窗口帧率 | ≥ 55fps |
+| 运行时内存占用（4GB 配置） | < 6GB |
+| 宿主空闲回收触发 | 10 分钟无窗口 |
+| 安装成功率（含 x86_64 ABI 的 APK） | ≥ 95% |
+
+---
+
+## 11. 目录结构
+
+```
+apk-relay/
+├─ src/
+│  ├─ main/                 Electron 主进程
+│  │  ├─ provisioner/       依赖下载、校验、版本锁
+│  │  ├─ runtime/           emulator 启停、AVD 管理、健康检查
+│  │  ├─ adb/               adb 封装（install / am start / forward）
+│  │  ├─ scrcpy/            投屏客户端与窗口宿主
+│  │  ├─ apk/               binary XML 解析、图标提取、ABI 判定
+│  │  └─ shell/             快捷方式、注册表文件关联
+│  ├─ renderer/             窗口 UI、首次引导、设置页
+│  └─ shared/               类型、IPC 契约
+├─ assets/
+│  └─ manifest.json         镜像与工具版本清单 + 校验和
+├─ docs/
+│  ├─ DESIGN.md             本文档
+│  └─ M0-VERIFY.md          M0 实测记录（帧率、兼容性矩阵）
+└─ vendor/                  可选内置工具（adb / scrcpy 二进制）
+```
+
+---
+
+## 12. 待决问题
+
+1. **M0 先验**：gfxstream 在 RTX 5060 + 最新驱动下的真实帧率——这是 Go/No-Go 的唯一硬指标，必须先测。
+2. 系统镜像版本：Android 14 还是 15？15 对 gfxstream 支持更好但镜像更大。
+3. 是否内置 `libndk_translation`：内置则开箱即用但增加体积与合规负担。
+4. scrcpy 窗口是嵌入自绘容器还是直接用 scrcpy 原生窗口：前者可控性强，后者实现快。
+5. 纯 ARM 应用的处理策略：硬性拒绝、警告放行、还是自动注入转译层。
+6. 备用方案：若 gfxstream 不达标，是否退化为「不追求 3D、只做 2D 应用」的窄定位产品。
+
+---
+
+## 附：为什么不做「真满性能」
+
+本机唯一能跑满 GPU 的两条路都已确认堵死：
+
+- Hyper-V GPU-PV → 家庭版无此组件
+- Linux 宿主 + VFIO 直通 → 单 dGPU 笔记本，宿主失去 GPU，其他项目（时光知学、3D 生成）全废
+
+所以本项目的性能上限就是「gfxstream 转发」这一档，任何宣称能更高的方案在本机都是伪命题。设计目标据此设定，不画不存在的饼。
+
+---
+
+## 附录 B：真实 APK 解剖（2026-12-13 实测）
+
+### B.1 三极端横向对比（F-Droid 清华镜像实拉）
+
+| 样本 | 体积 | ABI 分布 | native 规模 | dex | 判定 |
+|---|---|---|---|---|---|
+| F-Droid 客户端 2.0.3 | 12.2 MB | x86_64 / x86 / arm64-v8a / v7a，各 1 个 | 0.01 MB（`androidx.graphics.path`） | 3 / 19.6 MB | ✅ 原生直跑 |
+| NewPipe 0.29.3 | 16.2 MB | 四架构，各 2 个 | 1.2 MB（`libsqliteJni`） | 3 / 11.9 MB | ✅ 原生直跑 |
+| VLC 3.7.2 | 49.1 MB | **仅 x86_64**，4 个 | 58.3 MB 未压缩，`libvlc.so` 单文件 51.9 MB | 6 / 38.6 MB | ✅ 原生直跑 |
+| 塞雷卡2 | 85.8 MB | **仅 arm64-v8a**，27 个 | 11.9 MB | 7 / 53.2 MB | ⚠️ 必须转译 |
+
+### B.2 关键发现：转译损耗源于分发策略，不是技术限制
+
+F-Droid 生态**按 ABI 分包**：同一个应用同时产出 x86_64 / x86 / arm64-v8a / armeabi-v7a 四个 APK。拿到的 VLC 就是纯 x86_64 包——`libvlc.so` 那 51.9 MB 的 native 代码是原生 x86 指令，**零转译**。
+
+反观商业闭源应用（塞雷卡2）：只发 arm64-v8a，x86 宿主只能靠 `libndk_translation` 硬翻，20–60% 损耗。
+
+**结论：能否满性能，取决于发布方是否提供 x86_64 变体，不取决于虚拟化技术本身。**
+
+这对产品有一个直接要求——安装时必须解析 ABI 并按三档告知：
+
+| ABI 情况 | 提示 | 预期性能 |
+|---|---|---|
+| 含 x86_64 | 「原生运行」 | 90–95% |
+| 含 x86（仅 32 位） | 「32 位原生运行」 | 80–90% |
+| 仅 arm64 / v7a | 「需转译，性能与稳定性不保证」 | 40–70% |
+
+### B.3 单样本深挖：塞雷卡2.apk
+
+| 项 | 实测 | 含义 |
+|---|---|---|
+| native ABI | **仅 `arm64-v8a`**，27 个 so，11.93 MB | 无 x86_64 / x86，x86 宿主上必走 `ndk_translation` |
+| dex | 7 个（classes ~ classes7），共 53.2 MB | Java/Kotlin 重逻辑，ART 直跑，跨架构损失小 |
+| 引擎指纹 | 无 `libunity` / `libil2cpp` / `libflutter` / `libcocos` | **不是 Unity 游戏**，是 2D 视频类应用 |
+| SDK 特征 | `libttmplayer_lite` / `libPglbizssdk_ml`(Pangle) / `libsmsdk` / `libavmdl_lite` | 字节系短剧 App |
+| 风险信号 | `libsecuritydevice.so` 3.13 MB | 设备指纹 SDK，可能识别虚拟环境（对应 R4） |
+
+**结论**：这类「Java 重、native 轻、2D」的应用正是本项目的目标场景——GPU 需求低，AEHD + gfxstream 足够覆盖，**不需要云算力、不需要多机协同、不需要自研多架构兼容层**。
+
+据此评估过的三条替代路线，均不适用于本项目主力场景：
+
+| 替代思路 | 判定 | 理由 |
+|---|---|---|
+| 自研多语言/多架构解析兼容层 | ❌ 剔除 | 跨架构问题真实，但解法是现成的 `libndk_translation`；且 IL2CPP 类机器码无法「读取」成可移植形式 |
+| 多机分布式拼算力 | ❌ 剔除 | GPU 上下文不可切分、不可跨网传输 |
+| 一处渲染 + 多端观看 | 🟡 可选扩展 | 对 2D 应用带宽要求低、延迟不敏感，与「一 APK 一窗口」兼容 |
+| 云端算力兜底 | 🟡 受限 | 技术适配，但国内云需年满 16 实名（本机受限）；海外需信用卡 |
+
+---
+
+## 附录 C：M0 实测结果（2026-12-13，已跑通）
+
+环境：Windows 10 Home China build 26300 / i7-13700HX / RTX 5060 Laptop / 15.7 GB
+SDK：`D:\android-sdk`（JDK 17 · cmdline-tools · platform-tools 37.0.3 · emulator 37.3.10）
+启动命令：
+`emulator -avd relay -no-window -no-audio -no-snapshot -no-boot-anim -gpu host -accel on`
+
+### C.1 结论
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| WHPX 硬件加速 | ✅ **可用，无需任何系统改动** | `emulator -accel-check` → `WHPX(10.0.26300) is installed and usable.` |
+| GPU 转发到宿主 | ✅ | `GLES: Android Emulator OpenGL ES Translator (NVIDIA GeForce RTX 5060 Laptop GPU/PCIe/SSE2), OpenGL ES 3.1 (4.5.0 NVIDIA 621.01)` |
+| 图形后端 | ✅ gfxstream | emulator 日志 `Graphics backend: gfxstream` |
+| 多 display | ✅ **需 root** | `overlay_display_devices` 造出 `Overlay #1`；`adb root` 后 `am start --display 1` 成功 |
+| 2D 帧率 | 45.9 fps 均值 · p50 17 ms · jank 4.38% | monkey 注入 600 事件，685 帧 / 14.93 s |
+| 启动耗时 | 约 120–150 s（首次冷启，无快照） | 后续可用快照压到 20 s 内 |
+
+**关键翻案**：`Win32_OptionalFeature Name='HypervisorPlatform'` 报 `InstallState=2`（未启用）是**误报**。判据必须以 `emulator -accel-check` 为准。因此 §3.1 那条「必须释放 VT / 重启」的前置**不成立**——内存完整性保持开启即可跑。
+
+### C.2 三个必须记住的坑
+
+1. **AOSP `default` 镜像没有 ARM 转译**（`ro.dalvik.vm.native.bridge = 0`，无 `libndk_translation.so`）。纯 arm64 APK 直接 `INSTALL_FAILED_NO_MATCHING_ABIS`。**必须用 `system-images;android-34;google_apis_playstore;x86_64`**——Play 镜像内置转译层。这条推翻了 §5 原先的 `default` 选择。
+2. **`-port 5555` 会让设备串号变成 `emulator-5555`**，不是 `emulator-5554`。串号必须从 `adb devices` 动态发现，硬编码会误判成「启动失败」。
+3. **向指定 display 启动 Activity 需要 root**：shell uid 2000 会触发 `SecurityException: launchDisplayId=1`。`adb root`（userdebug 镜像可用）后正常。这意味着运行时必须持有 root，产品要接受这个前提。
+
+### C.3 帧率测法的坑（会直接骗人）
+
+`adb shell input swipe` 逐条调用，每条 adb 进程开销 200–400 ms，8 秒只能滚几次；Settings 界面静止时本就不重绘 → 测出 **4.1 fps** 的假数字，而同期 p50 只有 18 ms（≈55 fps 的单帧耗时）。
+
+正确做法：把循环放进设备内（`i=0; while [ $i -lt N ]; do input ...; done`）或直接用 `monkey`，一次 adb 调用产生连续帧。改法之后数字从 4.1 变成 45.9。
+
+> 教训：凡是用 adb 逐条驱动 UI 的基准，测出来的都是 adb 的开销，不是设备性能。
+
+### C.4 已验证可启动的真实 APK
+
+| APK | ABI | 安装 | 启动 | 前台 Activity |
+|---|---|---|---|---|
+| F-Droid 2.0.3 | 四架构含 x86_64 | ✅ | ✅ | `org.fdroid.IconActivity` |
+| NewPipe 0.29.3 | 四架构含 x86_64 | ✅ | ✅ | `org.schabi.newpipe.MainActivity` |
+| VLC 3.7.2 | 仅 x86_64 | ✅ 2.6 s / 49 MB | ✅ | `org.videolan.vlc.gui.onboarding.OnboardingActivity` |
+| 塞雷卡2 | 仅 arm64-v8a | ✅ 13.4 s | ✅ **需强制 AOT** | `com.jingzhixing.fj.ui.activity.SplashActivity` |
+
+画面证据：`samples/render-fdroid.png` / `render-newpipe.png` / `render-vlc.png` / `render-journal.png`（状态栏、对话框阴影、圆角、导航栏均正常）
+
+### C.5 arm64 商业应用的崩溃根因与解法（**最关键的一条**）
+
+塞雷卡2 首次启动直接硬崩：
+
+```
+I ndk_translation: Initialized NDK translation (aarch64), version 0.2.3
+W com.hzl.journal: Unexpected CPU variant for x86: x86_64
+                   Known variants: atom, sandybridge, ..., kabylake, default
+F libc: Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR)
+#00 libart.so (ExecuteNterpImpl+0)
+#01 boot-framework.oat (Choreographer$FrameDisplayEventReceiver.onVsync+741)
+```
+
+**根因不是设备指纹检测，是编译路径断了。** 因为 APK 只带 arm64 库，`dex2oat` 无法生成 x86_64 的 AOT 产物，ART 退化成 **Nterp 解释器**执行 Java 字节码；解释执行 + 加固壳的运行时自修改代码，在 Android 14 的 W^X 限制下就触发 `SEGV_ACCERR`。
+
+**解法（20 秒，必须写进安装流程）：**
+
+```
+adb shell cmd package compile -m speed -f <package>
+```
+
+执行后 `Success`，重新启动即正常，画面完整渲染、进程稳定、无 Fatal signal。
+
+> 这是本项目对「能不能跑商业 arm64 应用」的正面回答：**能，但每个 arm64 包安装后必须补一次强制 AOT 编译**。不做这一步，用户看到的就是「闪退」，而这占了商业 APK 的绝大多数。
+
+### C.6 镜像选择的硬权衡（决定架构形态）
+
+实测两个镜像的能力是**互斥**的，无法合并：
+
+| | `default` (AOSP) | `google_apis_playstore` |
+|---|---|---|
+| `ro.build.type` | `userdebug` | `user` |
+| `adb root` | ✅ 可用 | ❌ `adbd cannot run as root in production builds` |
+| ARM 转译 | ❌ 无 `libndk_translation` | ✅ `abilist = x86_64,arm64-v8a` |
+| 能装的 APK | 仅含 x86_64/x86 的 | 全部（含纯 arm64） |
+| 多 display 分配 Activity | ✅ root 后可 `am start --display N` | ❌ 无 root，`SecurityException: launchDisplayId` |
+
+**结论：单一镜像无法同时满足「跑商业 arm64 应用」和「一 APK 一窗口」。**
+
+因此架构改为**双运行时按 ABI 分派**——这反而更贴近「中转站」的本义：
+
+| 运行时 | 镜像 | 承接 | 窗口能力 |
+|---|---|---|---|
+| `relay-x86` | `android-34;default;x86_64` | 含 x86_64 的 APK（开源、跨平台应用） | 多窗口（root + 每 app 独立 display） |
+| `relay-arm` | `android-34;google_apis_playstore;x86_64` | 纯 arm64 的 APK（国内商业应用） | 单窗口 + 应用切换 |
+
+安装时先解析 ABI，再决定投给哪个运行时，并对用户说明差异。这正好复用 §B.2 的 ABI 三档判定。
+
+### C.7 对设计的影响（需要改的地方）
+
+| 文档位置 | 原判断 | 修正为 |
+|---|---|---|
+| §3.1 | VT 被 VBS 独占，必须释放并重启 | **不成立**，WHPX 直接可用 |
+| §4.1 | 决策 AEHD | **WHPX 先行**；AEHD 留作追帧率时的对比项 |
+| §5 依赖清单 | `system-images;android-14;default;x86_64` | 双镜像：`android-34;default;x86_64` + `android-34;google_apis_playstore;x86_64` |
+| §4.3 显示 | headless + scrcpy，多窗口 | 仍成立，但补一条：**需 root** 才能分配 display，故仅 x86 运行时支持 |
+| §6.2 安装 | 解析 ABI 分三档提示 | 增加一步：**arm64 包必须 `cmd package compile -m speed -f`**，否则解释器崩溃 |
+
+### C.8 剩余未知
+
+1. **3D 场景帧率**——本轮只测了 2D UI。目标场景（短剧类）不需要，但若要覆盖手游，需补测（对应 §4.2 的 gfxstream 上限）。
+2. **scrcpy 多路投屏**（`yume-chan/scrcpy` + `--display-id`）——display 已能造出、应用已能启动进去，但 H.264 流能否并发拉取未验证。
+3. **`libsecuritydevice.so` 是否会在登录/播放阶段拦截**——启动页与主流程前三屏未触发，深层行为未知。
+4. **AOT 编译耗时随包体增长**——85 MB 包约 20 s；200 MB 以上大包需实测，可能要放进「安装进度条」。
+
