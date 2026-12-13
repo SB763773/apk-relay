@@ -343,13 +343,12 @@ apk-relay/
 | F-Droid 客户端 2.0.3 | 12.2 MB | x86_64 / x86 / arm64-v8a / v7a，各 1 个 | 0.01 MB（`androidx.graphics.path`） | 3 / 19.6 MB | ✅ 原生直跑 |
 | NewPipe 0.29.3 | 16.2 MB | 四架构，各 2 个 | 1.2 MB（`libsqliteJni`） | 3 / 11.9 MB | ✅ 原生直跑 |
 | VLC 3.7.2 | 49.1 MB | **仅 x86_64**，4 个 | 58.3 MB 未压缩，`libvlc.so` 单文件 51.9 MB | 6 / 38.6 MB | ✅ 原生直跑 |
-| 塞雷卡2 | 85.8 MB | **仅 arm64-v8a**，27 个 | 11.9 MB | 7 / 53.2 MB | ⚠️ 必须转译 |
 
 ### B.2 关键发现：转译损耗源于分发策略，不是技术限制
 
 F-Droid 生态**按 ABI 分包**：同一个应用同时产出 x86_64 / x86 / arm64-v8a / armeabi-v7a 四个 APK。拿到的 VLC 就是纯 x86_64 包——`libvlc.so` 那 51.9 MB 的 native 代码是原生 x86 指令，**零转译**。
 
-反观商业闭源应用（塞雷卡2）：只发 arm64-v8a，x86 宿主只能靠 `libndk_translation` 硬翻，20–60% 损耗。
+反观多数商业闭源应用：只发 arm64-v8a，x86 宿主只能靠 `libndk_translation` 硬翻，20–60% 损耗。
 
 **结论：能否满性能，取决于发布方是否提供 x86_64 变体，不取决于虚拟化技术本身。**
 
@@ -361,19 +360,9 @@ F-Droid 生态**按 ABI 分包**：同一个应用同时产出 x86_64 / x86 / ar
 | 含 x86（仅 32 位） | 「32 位原生运行」 | 80–90% |
 | 仅 arm64 / v7a | 「需转译，性能与稳定性不保证」 | 40–70% |
 
-### B.3 单样本深挖：塞雷卡2.apk
+### B.3 三条替代路线的裁决
 
-| 项 | 实测 | 含义 |
-|---|---|---|
-| native ABI | **仅 `arm64-v8a`**，27 个 so，11.93 MB | 无 x86_64 / x86，x86 宿主上必走 `ndk_translation` |
-| dex | 7 个（classes ~ classes7），共 53.2 MB | Java/Kotlin 重逻辑，ART 直跑，跨架构损失小 |
-| 引擎指纹 | 无 `libunity` / `libil2cpp` / `libflutter` / `libcocos` | **不是 Unity 游戏**，是 2D 视频类应用 |
-| SDK 特征 | `libttmplayer_lite` / `libPglbizssdk_ml`(Pangle) / `libsmsdk` / `libavmdl_lite` | 字节系短剧 App |
-| 风险信号 | `libsecuritydevice.so` 3.13 MB | 设备指纹 SDK，可能识别虚拟环境（对应 R4） |
-
-**结论**：这类「Java 重、native 轻、2D」的应用正是本项目的目标场景——GPU 需求低，AEHD + gfxstream 足够覆盖，**不需要云算力、不需要多机协同、不需要自研多架构兼容层**。
-
-据此评估过的三条替代路线，均不适用于本项目主力场景：
+「Java 重、native 轻、2D」的合规应用是本项目目标场景——GPU 需求低，WHPX + gfxstream 足够覆盖，**不需要云算力、不需要多机协同、不需要自研多架构兼容层**。据此评估的三条替代路线均不适用：
 
 | 替代思路 | 判定 | 理由 |
 |---|---|---|
@@ -425,18 +414,17 @@ SDK：`D:\android-sdk`（JDK 17 · cmdline-tools · platform-tools 37.0.3 · emu
 | F-Droid 2.0.3 | 四架构含 x86_64 | ✅ | ✅ | `org.fdroid.IconActivity` |
 | NewPipe 0.29.3 | 四架构含 x86_64 | ✅ | ✅ | `org.schabi.newpipe.MainActivity` |
 | VLC 3.7.2 | 仅 x86_64 | ✅ 2.6 s / 49 MB | ✅ | `org.videolan.vlc.gui.onboarding.OnboardingActivity` |
-| 塞雷卡2 | 仅 arm64-v8a | ✅ 13.4 s | ✅ **需强制 AOT** | `com.jingzhixing.fj.ui.activity.SplashActivity` |
 
-画面证据：`samples/render-fdroid.png` / `render-newpipe.png` / `render-vlc.png` / `render-journal.png`（状态栏、对话框阴影、圆角、导航栏均正常）
+画面证据：`samples/render-fdroid.png` / `render-newpipe.png` / `render-vlc.png`（状态栏、对话框阴影、圆角、导航栏均正常）。
 
 ### C.5 arm64 商业应用的崩溃根因与解法（**最关键的一条**）
 
-塞雷卡2 首次启动直接硬崩：
+纯 arm64 + 加固的商业 APK 首次启动可能直接硬崩：
 
 ```
 I ndk_translation: Initialized NDK translation (aarch64), version 0.2.3
-W com.hzl.journal: Unexpected CPU variant for x86: x86_64
-                   Known variants: atom, sandybridge, ..., kabylake, default
+W <package>: Unexpected CPU variant for x86: x86_64
+             Known variants: atom, sandybridge, ..., kabylake, default
 F libc: Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR)
 #00 libart.so (ExecuteNterpImpl+0)
 #01 boot-framework.oat (Choreographer$FrameDisplayEventReceiver.onVsync+741)
@@ -491,6 +479,6 @@ adb shell cmd package compile -m speed -f <package>
 
 1. **3D 场景帧率**——本轮只测了 2D UI。目标场景（短剧类）不需要，但若要覆盖手游，需补测（对应 §4.2 的 gfxstream 上限）。
 2. **scrcpy 多路投屏**（`yume-chan/scrcpy` + `--display-id`）——display 已能造出、应用已能启动进去，但 H.264 流能否并发拉取未验证。
-3. **`libsecuritydevice.so` 是否会在登录/播放阶段拦截**——启动页与主流程前三屏未触发，深层行为未知。
-4. **AOT 编译耗时随包体增长**——85 MB 包约 20 s；200 MB 以上大包需实测，可能要放进「安装进度条」。
+3. **AOT 编译耗时随包体增长**——约 85 MB 包需 20 s；200 MB 以上大包需实测，可能要放进「安装进度条」。
+4. **设备指纹 SDK 对虚拟环境的检测**——需另选合规样本验证。
 
