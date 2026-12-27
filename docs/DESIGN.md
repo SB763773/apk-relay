@@ -482,3 +482,44 @@ adb shell cmd package compile -m speed -f <package>
 3. **AOT 编译耗时随包体增长**——约 85 MB 包需 20 s；200 MB 以上大包需实测，可能要放进「安装进度条」。
 4. **设备指纹 SDK 对虚拟环境的检测**——需另选合规样本验证。
 
+---
+
+## 附录 D：M1 实测结果（2026-12-27，已跑通）
+
+**出口条件达成**：一条命令 `node src/main/cli.mjs <app.apk>` 完成 APK 解析 → ABI 分派 → 运行时就绪 → 安装 → 启动 → scrcpy 独立窗口，全程无模拟器界面。
+
+### D.1 模块落点（零第三方依赖，Node 22）
+
+| 文件 | 职责 |
+|---|---|
+| `src/main/apk/zip.mjs` | 纯 Node ZIP central directory 读取 |
+| `src/main/apk/axml.mjs` | Binary AndroidManifest.xml 解析（包名、版本、minSdk、launcher） |
+| `src/main/apk/inspector.mjs` | ABI 扫描与四档分派（native64 / native32 / pure-java / translated） |
+| `src/main/adb/client.mjs` | adb 封装（install / shell / AOT / resolveLauncher / emuKill） |
+| `src/main/runtime/host.mjs` | 双运行时生命周期、内存互斥、启动等待、唤醒、root |
+| `src/main/scrcpy/launcher.mjs` | scrcpy 5.2 窗口启动 |
+| `src/main/cli.mjs` | 入口 CLI |
+
+### D.2 实测记录
+
+| 场景 | 结果 |
+|---|---|
+| AXML 解析 | F-Droid 2.0.3 / NewPipe 0.29.3 / VLC 3.7.2 的包名、版本、minSdk、launcher 全部与实测一致 |
+| `relay` (AOSP, `emulator-5555`) | NewPipe、VLC 安装+启动成功；root 已获取 |
+| scrcpy 窗口 | 标题 `org.videolan.vlc — apk-relay`，`scrcpy-server` 推送成功，`Renderer: direct3d11` / `Video decoding: d3d11va` / `Texture (D3D11VA): 1280x720`——H.264 硬解链路通 |
+| `relay-gapps` (Play, `emulator-5557`) | 自动关闭前一运行时、冷启完成、F-Droid 安装+启动成功；`abilist = x86_64,arm64-v8a` |
+| 切回 `relay` | 自动关闭 Play 运行时、冷启、NewPipe 秒启复用，`mCurrentFocus` 正确 |
+| 快照冷启 | 约 30–40 s（较 M0 首次全量启动 120–360 s 明显下降） |
+
+### D.3 新增的两个 Windows 工程坑
+
+1. **Node 直接 `spawn` emulator 会让它在 3 秒内退出**（`exitCode=1`，日志止于 `Concatenated backend parameters`），而 PowerShell `Start-Process -PassThru` 稳定。原因是 Windows 下子进程继承 Node 的 stdio 句柄触发 emulator 的父进程退出处理。`runtime/host.mjs` 已改为通过 `Start-Process` 分离启动，并用 `tasklist` 按 PID 判活。
+2. **`-port N` 对应的 adb 端口就是 N**（不是 N+1），必须是奇数。因此 `relay` 用 `-port 5555` → `emulator-5555`，`relay-gapps` 用 `-port 5557` → `emulator-5557`；误用 5556 会触发 `Requested adb port is an even number` 警告且串号与预期不符。
+
+### D.4 M1 范围边界
+
+- 每应用独立 display / 多窗口并行属于 M3；M1 为单窗口投屏，但 `cli.mjs` 已预留 `--display-id=N`
+- 桌面快捷方式、图标提取、文件关联、窗口尺寸记忆属于 M2
+- `--runtime=NAME` 为调试用覆盖开关，默认按 ABI 自动分派
+
+
