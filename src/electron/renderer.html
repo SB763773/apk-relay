@@ -4,23 +4,25 @@
 <meta charset="utf-8">
 <title>apk-relay · APK 中转站</title>
 <style>
-:root{--bg:#f6f8fb;--surface:#fff;--text:#1e293b;--muted:#64748b;--border:#e2e8f0;--accent:#2563eb;--soft:#eff6ff}
+:root{--bg:#f6f8fb;--surface:#fff;--text:#1e293b;--muted:#64748b;--border:#e2e8f0;--accent:#2563eb;--soft:#eff6ff;--ok:#059669}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:24px}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:22px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
 h1{margin:0;font-size:20px;letter-spacing:-.01em}
 .sub{color:var(--muted);font-size:12px;margin-top:2px}
 .badge{background:var(--soft);color:var(--accent);border-radius:99px;padding:4px 12px;font-size:11px;font-weight:600}
-.drop{border:2px dashed #cbd5e1;border-radius:14px;background:var(--surface);padding:30px 20px;text-align:center;transition:.18s;cursor:pointer}
+.drop{border:2px dashed #cbd5e1;border-radius:14px;background:var(--surface);padding:24px 18px;text-align:center;transition:.18s;cursor:pointer}
 .drop.over{border-color:var(--accent);background:var(--soft)}
 .drop strong{display:block;font-size:15px;margin-bottom:4px}
 .drop span{color:var(--muted);font-size:12px}
-.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 14px;font-size:12px;cursor:pointer;margin-top:16px}
+.btns{display:flex;gap:8px;justify-content:center;margin-top:14px}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 13px;font-size:12px;cursor:pointer}
 .btn:hover{border-color:var(--accent);color:var(--accent)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#1d4ed8;color:#fff}
 .btn:disabled{opacity:.5;cursor:default}
-.log{background:#0f172a;color:#cbd5e1;border-radius:10px;padding:12px 14px;font:11.5px/1.6 Consolas,"Cascadia Code",monospace;height:190px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;margin-top:16px}
-.status{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;font-size:12px;color:var(--muted)}
+.log{background:#0f172a;color:#cbd5e1;border-radius:10px;padding:12px 14px;font:11.5px/1.6 Consolas,"Cascadia Code",monospace;height:180px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;margin-top:14px}
+.status{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;font-size:12px;color:var(--muted)}
 .status div{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
 .status b{display:block;color:var(--text);font-weight:600;margin-top:2px;word-break:break-all}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
@@ -29,51 +31,79 @@ h1{margin:0;font-size:20px;letter-spacing:-.01em}
 </head>
 <body>
 <header>
-  <div><h1>apk-relay · APK 中转站</h1><div class="sub">双击 APK → 自动分派运行时 → 独立窗口，全程无模拟器界面</div></div>
+  <div><h1>apk-relay · APK 中转站</h1><div class="sub">双击 APK → 独立 display + 独立窗口；支持多开、窗口记忆、文件桥与空闲回收</div></div>
   <span class="badge" id="badge">就绪</span>
 </header>
 <div class="drop" id="drop">
-  <strong>拖入 APK 文件，或点击选择</strong>
-  <span>自动解析 ABI / 图标 / 快捷方式，按 ABI 分派 relay 或 relay-gapps</span>
-  <div><button class="btn primary" id="pick">选择 APK</button></div>
+  <strong>拖入 APK 文件，或点击选择（可多选并行打开）</strong>
+  <span>按 ABI 分派运行时，每应用独立虚拟 display，记住上次窗口尺寸与位置</span>
+  <div class="btns">
+    <button class="btn primary" id="pick">选择 APK</button>
+    <button class="btn" id="pick-many">并行多开</button>
+  </div>
 </div>
 <div class="log" id="log">等待任务...</div>
 <div class="status">
+  <div>Android 运行时<b id="runtime">-</b></div>
+  <div>活跃窗口 / 虚拟显示<b id="windows">-</b></div>
+  <div>窗口记忆<b id="memory">-</b></div>
   <div>.apk 文件关联<b id="assoc">-</b></div>
   <div>已创建快捷方式<b id="shortcuts">-</b></div>
+  <div>文件桥 (待推 / 待取)<b id="bridge">-</b></div>
+  <div>后台守护 / 空闲回收<b id="reaper">-</b></div>
+  <div>共享目录<b id="bridgeDir">-</b></div>
+  <div>运行日志<b id="logFile">-</b></div>
 </div>
 <div class="actions">
+  <button class="btn" id="bridge-open">打开共享目录</button>
+  <button class="btn" id="bridge-sync">立即同步文件桥</button>
   <button class="btn" id="reg">注册 .apk 关联</button>
   <button class="btn" id="unreg">卸载关联</button>
+  <button class="btn" id="display-reset">清理虚拟显示</button>
   <button class="btn" id="showlog">打开运行日志</button>
   <button class="btn" id="quit">退出壳层</button>
 </div>
-<div class="note">退出壳层不会关闭常驻的 Android 运行时；需要释放内存时可在命令行执行 adb emu kill。</div>
+<div class="note">文件桥：把文件放进 inbox 自动推送到设备 /sdcard/Download/apk-relay/inbox；设备写入 outbox 的文件自动拉回本地 outbox。所有应用窗口关闭后，运行时空闲 10 分钟自动回收。</div>
 <script>
 const $ = (id) => document.getElementById(id);
 const api = window.apkRelay;
 let busy = false;
 function append(line){ $('log').textContent += line + '\n'; $('log').scrollTop = $('log').scrollHeight; }
 async function refresh(){
-  const s = await api.invoke('get-status');
-  $('assoc').textContent = s.assoc;
-  $('shortcuts').textContent = s.shortcuts + ' 个';
+  try{
+    const s = await api.invoke('get-status');
+    $('assoc').textContent = s.assoc;
+    $('shortcuts').textContent = s.shortcuts + ' 个';
+    $('runtime').textContent = s.runtime;
+    $('windows').textContent = s.activeWindows + ' / ' + s.displaySlots;
+    $('memory').textContent = s.rememberedWindows + ' 个应用';
+    $('bridge').textContent = (s.bridge?.inbox ?? '-') + ' / ' + (s.bridge?.outbox ?? '-');
+    $('reaper').textContent = s.reaperAlive + ' · ' + s.idleMinutes + ' 分钟';
+    $('bridgeDir').textContent = s.bridgeDir;
+    $('logFile').textContent = s.logFile;
+  }catch(e){ append('[status] ' + e.message); }
 }
 api.on('log', append);
-api.on('busy', (v) => { busy = v; $('badge').textContent = v ? '运行中' : '就绪'; $('pick').disabled = v; });
+api.on('busy', (v) => { busy = v; $('badge').textContent = v ? '运行中' : '就绪'; $('pick').disabled = v; $('pick-many').disabled = v; });
 api.on('done', (r) => {
   $('badge').textContent = r.ok ? '已启动' : '失败';
   if (r.error) append('[错误] ' + r.error);
+  setTimeout(refresh, 800);
 });
 async function open(p){ if(p && !busy){ append('▶ ' + p); await api.invoke('open-apk', p); } }
-$('pick').onclick = async (e) => { e.stopPropagation(); const p = await api.invoke('pick-apk'); open(p); };
-$('drop').onclick = async () => { const p = await api.invoke('pick-apk'); open(p); };
+async function openMany(ps){ if(ps && ps.length && !busy){ append('▶ 并行多开 ' + ps.length + ' 个 APK'); await api.invoke('open-many', ps); } }
+$('pick').onclick = async (e) => { e.stopPropagation(); const p = await api.invoke('pick-apk', false); open(p); };
+$('pick-many').onclick = async (e) => { e.stopPropagation(); const ps = await api.invoke('pick-apk', true); openMany(ps); };
+$('drop').onclick = async () => { const p = await api.invoke('pick-apk', false); open(p); };
 const drop = $('drop');
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
-drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); open(e.dataTransfer.files[0]?.path); };
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); const ps = [...e.dataTransfer.files].map(f=>f.path).filter(p=>p && p.toLowerCase().endsWith('.apk')); ps.length>1 ? openMany(ps) : open(ps[0]); };
 $('reg').onclick = async () => { const r = await api.invoke('register-assoc'); append('已注册 .apk 关联 → ' + r.progId); refresh(); };
 $('unreg').onclick = async () => { const r = await api.invoke('unregister-assoc'); append('已卸载，恢复 ' + (r.restoredProgId || '无')); refresh(); };
+$('bridge-open').onclick = () => api.invoke('bridge-open');
+$('bridge-sync').onclick = async () => { const r = await api.invoke('bridge-sync'); append('文件桥同步: ' + JSON.stringify(r)); refresh(); };
+$('display-reset').onclick = async () => { await api.invoke('display-reset'); append('已清理虚拟 display'); refresh(); };
 $('showlog').onclick = () => api.invoke('open-log');
 $('quit').onclick = () => api.invoke('quit');
 refresh();

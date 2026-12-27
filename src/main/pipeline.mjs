@@ -1,22 +1,30 @@
 // Shared APK -> window pipeline used by CLI, Electron shell, and .apk file association.
+// M3 splits preparation (inspect/install/start) from window opening so multiple
+// apps can share one runtime on separate virtual displays concurrently.
 import fs from 'node:fs';
 import path from 'node:path';
 import { inspectApk } from './apk/inspector.mjs';
 import { extractIcon } from './apk/icon.mjs';
 import { Adb } from './adb/client.mjs';
 import { RuntimeHost, ADB_BIN, SCRCPY, RUNTIMES } from './runtime/host.mjs';
-import { launchScrcpy } from './scrcpy/launcher.mjs';
+import { launchScrcpy, waitForExit } from './scrcpy/launcher.mjs';
 import { registerShortcut } from './shell/shortcuts.mjs';
+import { windowArgsFor, TITLE_SUFFIX, restoreWindowGeometry, rememberWindows } from './shell/window-memory.mjs';
+import { ensureOverlays, DisplayAllocator } from './display/manager.mjs';
+import { ensureDaemon } from './daemon/reaper.mjs';
 
-export async function runApk(apkPath, opts = {}) {
+export { TITLE_SUFFIX };
+
+export async function prepareApk(apkPath, opts = {}) {
   const {
     log = console.log,
-    noScrcpy = false,
-    shutdown = false,
-    displayId = null,
-    maxSize = 1280,
+    noShortcut = false,
     runtime: forcedRuntime = null,
-    shortcut = true,
+    displayId = null,
+    autoDisplay = false,
+    slotCount = 1,
+    allocator = null,
+    shortcut = !noShortcut,
   } = opts;
 
   const resolved = path.resolve(apkPath);
@@ -62,6 +70,9 @@ export async function runApk(apkPath, opts = {}) {
   const host = new RuntimeHost(adb);
   const serial = await host.ensure(runtimeName, { log });
 
+  // Background daemon: window memory + file bridge + idle reaper.
+  try { ensureDaemon(); } catch (e) { log(`  [warn] 守护进程未启动: ${e.message}`); }
+
   log('\n=== [4/6] 安装 ===');
   const install = adb.install(resolved, serial);
   if (!/Success/i.test(install.text)) throw new Error(`安装失败:\n${install.text}`);
@@ -76,6 +87,18 @@ export async function runApk(apkPath, opts = {}) {
     }
   }
 
+  const title = `${icon?.appName || info.package} ${TITLE_SUFFIX}`;
+  let targetDisplay = displayId;
+  let slot = null;
+  if (autoDisplay) {
+    const alloc = allocator || new DisplayAllocator();
+    const { slots, specs } = await ensureOverlays(adb, serial, slotCount);
+    slot = alloc.slotFor(serial, info.package, specs.length);
+    targetDisplay = slots[slot];
+    alloc.bind(serial, info.package, { slot, title, displayId: targetDisplay, spec: specs[slot - 1] });
+    log(`\n  虚拟显示  : slot ${slot} → displayId ${targetDisplay} (共 ${specs.length} 个 display)`);
+  }
+
   log('\n=== [5/6] 启动应用 ===');
   const candidates = [];
   const resolvedActivity = adb.resolveLauncher(info.package, serial);
@@ -85,7 +108,9 @@ export async function runApk(apkPath, opts = {}) {
   for (const l of info.allLaunchers) candidates.push(`${info.package}/${l}`);
   if (info.launcher) candidates.push(`${info.package}/${info.launcher}`);
 
-  const displayArgs = displayId !== null ? ['--display', String(displayId)] : [];
+  const displayArgs = targetDisplay !== null && targetDisplay !== undefined ? ['--display', String(targetDisplay)] : [];
+  // Force-stop first: am start --display otherwise reuses the existing top activity
+  // on its old display and silently ignores the new display id.
   adb.shell(`am force-stop ${info.package}`, { serial });
   let started = null;
   const seen = new Set();
@@ -96,31 +121,57 @@ export async function runApk(apkPath, opts = {}) {
     if (!/Error|Exception|not found/i.test(r.text)) { started = comp; break; }
   }
   if (!started) throw new Error(`所有启动入口均失败:\n${candidates.join('\n')}`);
-  log(`  已启动: ${started}`);
+  log(`  已启动: ${started}${displayArgs.length ? ` (${displayArgs.join(' ')})` : ''}`);
   const focus = adb.shell('dumpsys window', { serial }).stdout.split(/\r?\n/)
     .find((l) => l.includes('mCurrentFocus'));
   if (focus) log(`  ${focus.trim()}`);
 
+  return { info, icon, adb, host, runtime: runtimeName, serial, started, displayId: targetDisplay, slot, title };
+}
+
+export function openWindow(prepared, opts = {}) {
+  const { log = console.log, maxSize = 1280, window = null, alwaysOnTop = false } = opts;
+  const { info, serial, displayId, title } = prepared;
+  const geometry = window || windowArgsFor(info.package);
+  if (geometry) log(`\n  窗口记忆  : ${geometry.width}×${geometry.height} @ (${geometry.x},${geometry.y})`);
+  log('\n=== [6/6] 打开独立窗口 (scrcpy) ===');
+  const { child, args } = launchScrcpy({
+    bin: SCRCPY, serial, title, maxSize, displayId, window: geometry, alwaysOnTop,
+  });
+  if (geometry) {
+    restoreWindowGeometry(title, geometry).then((ok) => {
+      if (!ok) return;
+      rememberWindows([{ title, ...geometry, maximized: false }], { [title]: info.package });
+      log(`  窗口记忆已还原: ${geometry.width}×${geometry.height} @ (${geometry.x},${geometry.y})`);
+    }).catch(() => {});
+  }
+  return { child, args, geometry };
+}
+
+// Single-window blocking flow (M1/M2-compatible entry point).
+export async function runApk(apkPath, opts = {}) {
+  const { log = console.log, noScrcpy = false, shutdown = false, maxSize = 1280,
+          displayId = null, autoDisplay = false, slotCount = 1, window = null } = opts;
+  const prepared = await prepareApk(apkPath, { ...opts, displayId, autoDisplay, slotCount });
   if (noScrcpy) {
     log('\n[--no-scrcpy] 跳过投屏窗口，完成。');
-    return { info, icon, serial, started, scrcpyChild: null };
+    return { ...prepared, scrcpyChild: null };
   }
-
-  log('\n=== [6/6] 打开独立窗口 (scrcpy) ===');
-  const title = `${icon?.appName || info.package} — apk-relay`;
-  const { child } = launchScrcpy({
-    bin: SCRCPY, serial, title, maxSize, displayId,
-  });
-  await new Promise((resolve) => {
-    child.on('exit', (code) => resolve(code));
-    child.on('error', (err) => { log(`[scrcpy] 启动失败: ${err.message}`); resolve(-1); });
-  });
-
+  const { child } = openWindow(prepared, { log, maxSize, window });
+  await waitForExit(child, log);
   if (shutdown) {
-    host.shutdown(serial);
+    prepared.host.shutdown(prepared.serial);
     log('[runtime] 已关闭');
   } else {
-    log(`[runtime] 保持常驻 (${serial})`);
+    log(`[runtime] 保持常驻 (${prepared.serial})`);
   }
-  return { info, icon, serial, started, scrcpyChild: child };
+  return { ...prepared, scrcpyChild: child };
+}
+
+// Non-blocking flow used by the multi-window parallel launcher.
+export async function launchApkWindow(apkPath, opts = {}) {
+  const { maxSize = 1280, window = null, alwaysOnTop = false } = opts;
+  const prepared = await prepareApk(apkPath, opts);
+  const opened = openWindow(prepared, { log: opts.log || console.log, maxSize, window, alwaysOnTop });
+  return { ...prepared, ...opened, scrcpyChild: opened.child };
 }

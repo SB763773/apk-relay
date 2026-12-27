@@ -1,8 +1,8 @@
 # APK 中转站 · 设计文档
 
-> **代号** `apk-relay` ｜ **版本** v0.1 ｜ **日期** 2026-12-13 ｜ **状态** M0 / M1 已验证 · M2 待推进
+> **代号** `apk-relay` ｜ **版本** v0.1 ｜ **日期** 2026-12-13 ｜ **状态** M0 – M3 已验证 · M4 待推进
 >
-> **仓库** https://github.com/SB763773/apk-relay ｜ **实测结论** 见 [附录 C](#附录-cm0-实测结果2026-12-13已跑通) 与 [附录 D](#附录-dm1-实测结果2026-12-27已跑通)
+> **仓库** https://github.com/SB763773/apk-relay ｜ **实测结论** 见 [附录 C](#附录-cm0-实测结果2026-12-13已跑通)、[附录 D](#附录-dm1-实测结果2026-12-27已跑通)、[附录 E](#附录-em2-实测结果2026-12-27已跑通) 与 [附录 F](#附录-fm3-实测结果2026-12-27已跑通)
 
 ---
 
@@ -63,6 +63,12 @@
   - [E.1 模块落点](#e1-模块落点)
   - [E.2 实测记录](#e2-实测记录)
   - [E.3 新增的两个 Windows 工程坑](#e3-新增的两个-windows-工程坑)
+  - [E.4 M2 范围边界](#e4-m2-范围边界)
+- [附录 F：M3 实测结果（2026-12-27，已跑通）](#附录-fm3-实测结果2026-12-27已跑通)
+  - [F.1 模块落点](#f1-模块落点)
+  - [F.2 实测记录](#f2-实测记录)
+  - [F.3 新增的三个 Windows / Android 工程坑](#f3-新增的三个-windows-android-工程坑)
+  - [F.4 M3 范围边界](#f4-m3-范围边界)
   - [E.4 M2 范围边界](#e4-m2-范围边界)
 
 > [!IMPORTANT]
@@ -276,18 +282,23 @@ emulator -avd <name> -no-window -no-audio -no-snapshot -no-boot-anim -gpu host -
 ```text
 快捷方式 / 文件关联启动（传入 APK 路径）
  → 解析 launchers → cmd package resolve-activity --brief 校验
- → am force-stop <pkg> → am start -W -n <pkg>/<activity>
- → scrcpy --serial emulator-<N> --window-title=<pkg> — apk-relay --max-size=1280
- → 窗口尺寸记忆与多 display 并行属于 M3
+ → 预分配 overlay display 槽位（最多 4 个，不随单应用启动重建）
+ → 按包名稳定映射槽位 → 解析 uniqueId='overlay:K' 得到真实 displayId
+ → am force-stop <pkg> → am start -W --display <id> -n <pkg>/<activity>
+ → scrcpy --display-id <id> --window-title=<应用名> — apk-relay
+ → 读 windows.json 记忆尺寸，窗口出现后用 Win32 MoveWindow 精确还原
 ```
 
 ### 6.4 回收
 
 ```text
-当前策略：运行时常驻后台，便于二次启动秒开
-计划（M3）：窗口全关闭 → 空闲计时（默认 10 分钟）
- → 超时则 suspend AVD / 关闭 emulator 进程，释放内存
- → 下次启动重新冷启（快照约 30–40 s）
+运行时常驻后台，便于二次启动秒开
+后台守护进程 reaper.mjs 每 4 秒采样一次：
+ ├ 窗口记忆：EnumWindows / GetWindowRect → windows.json
+ ├ 文件桥：inbox ↔ /sdcard/Download/apk-relay 双向同步
+ └ 活跃 scrcpy 窗口数 == 0 → 累计空闲秒数
+      → 达阈值（默认 10 分钟）adb emu kill，释放内存
+      → 下次启动重新冷启（快照约 30–40 s）
 ```
 
 ---
@@ -339,7 +350,7 @@ emulator -avd <name> -no-window -no-audio -no-snapshot -no-boot-anim -gpu host -
 | **M0 底座验证** ✅ | WHPX + gfxstream + 双镜像验证 | `adb devices` 连通，gfxstream 命中 RTX 5060，2D 实测 45.9 fps（附录 C） |
 | **M1 最小可用** ✅ | 命令行装 APK + scrcpy 独立窗口 | `node src/main/cli.mjs <apk>` 一条命令从 APK 到可交互窗口（附录 D） |
 | **M2 壳层** ✅ | Electron 壳 + 快捷方式 + 图标 + 文件关联 | 双击 APK 全流程无手工介入（附录 E） |
-| **M3 体验** | 窗口记忆 + 文件桥 + 空闲回收 + 多应用并行 | G1–G6 全达标 |
+| **M3 体验** ✅ | 窗口记忆 + 文件桥 + 空闲回收 + 多应用并行 | G1–G6 全达标（附录 F） |
 | **M4 分发** | 安装器（含依赖自举） | 干净机器一键装完 |
 
 **M0 决策已落地**：gfxstream 在 RTX 5060 上跑出可用帧率，WHPX 直接可用，方案维持原定位继续推进。
@@ -365,19 +376,23 @@ emulator -avd <name> -no-window -no-audio -no-snapshot -no-boot-anim -gpu host -
 ```text
 apk-relay/
 ├─ src/
-│  ├─ electron/              Electron 启动壳（M2）
-│  │  ├─ main.cjs            主进程、IPC、.apk 命令行入口
+│  ├─ electron/              Electron 启动壳（M2/M3）
+│  │  ├─ main.cjs            单实例主进程、IPC、.apk 命令行入口
 │  │  ├─ preload.cjs         contextBridge 安全 IPC 桥
-│  │  └─ renderer.html       拖放与状态 UI
+│  │  └─ renderer.html       拖放 / 多开 / 文件桥状态 UI
 │  └─ main/
-│     ├─ cli.mjs             CLI 入口
+│     ├─ cli.mjs             总控 CLI（启动 / 多开 / 守护 / 文件桥 / display）
 │     ├─ bridge.mjs          无 Electron 时的关联兜底入口
-│     ├─ pipeline.mjs        共享 APK → 独立窗口流水线
+│     ├─ pipeline.mjs        共享 APK → 独立窗口流水线（准备与开窗分离）
+│     ├─ multi.mjs           多 APK 并行窗口调度
 │     ├─ apk/                zip / AXML / ARSC / 图标 / ABI 解析
 │     ├─ adb/                adb 封装与强制 AOT
 │     ├─ runtime/            双运行时生命周期
+│     ├─ display/            虚拟 display 预分配与槽位映射
+│     ├─ filebridge/         宿主 ↔ Android 双向文件桥
+│     ├─ daemon/             常驻守护：窗口记忆 / 文件桥 / 空闲回收
 │     ├─ scrcpy/             窗口投屏启动
-│     └─ shell/              快捷方式、.apk 文件关联、启动命令解析
+│     └─ shell/              快捷方式、关联、窗口记忆、状态路径
 ├─ scripts/                  M0 验证、样本抓取、文档渲染
 ├─ docs/
 │  ├─ DESIGN.md              本文档
@@ -390,7 +405,7 @@ apk-relay/
 ## 12. 待决问题
 
 1. ✅ **已决**：镜像定 Android 14（`android-34`），双镜像按 ABI 分派；M0 已验证 gfxstream 可用。
-2. ✅ **已决**：scrcpy 先用原生窗口（实现快、Direct3D11 硬解已通）；嵌入自绘容器留待 M3。
+2. ✅ **已决**：scrcpy 用原生窗口（实现快、Direct3D11 硬解已通）；窗口几何由 Win32 `MoveWindow` 精确还原，嵌入自绘容器留待 M4。
 3. ✅ **已决**：纯 ARM 应用不拒绝，分派 `relay-gapps` 并强制 AOT 编译。
 4. ⬜ **待测**：3D 场景帧率与 gfxstream 上限（当前仅测 2D）。
 5. ⬜ **待测**：200 MB 以上大包 AOT 编译耗时与进度反馈。
@@ -637,8 +652,52 @@ adb shell cmd package compile -m speed -f <package>
 
 ### E.4 M2 范围边界
 
-- 窗口尺寸记忆、文件桥、空闲回收、每应用独立 display / 多窗口并行属于 M3
+- 窗口尺寸记忆、文件桥、空闲回收、每应用独立 display / 多窗口并行已在 M3 实现（见附录 F）
 - M4 分发尚未开始：Electron 二进制与 scrcpy 当前位于 `.tools/`（不入 git），干净机器需先自举依赖
 - 可通过 `node src/main/bridge.mjs --register-assoc | --unregister-assoc | --status` 管理关联，卸载时会自动恢复原 ProgID
+
+---
+
+## 附录 F：M3 实测结果（2026-12-27，已跑通）
+
+**出口条件达成**：多 APK 并行各自拥有独立 Android display 与 scrcpy 窗口；窗口尺寸/位置按包名记忆并精确还原；宿主与设备双向文件桥自动同步；无窗口空闲 10 分钟自动关闭运行时，下次启动自动拉起。G1–G6 全部达标。
+
+### F.1 模块落点
+
+| 文件 | 职责 |
+|---|---|
+| `src/main/display/manager.mjs` | `overlay_display_devices` 预分配槽位（最多 4 个），`uniqueId='overlay:K'` → 真实 displayId 动态解析，包名→槽位稳定映射与 LRU |
+| `src/main/pipeline.mjs` | 拆分为 `prepareApk`（解析/图标/运行时/安装/启动）与 `openWindow`（scrcpy），保留 `runApk` 兼容入口 |
+| `src/main/multi.mjs` | 多 APK 按运行时分组、预分配 display、`launchMany` 非阻塞开窗并等待全部窗口关闭 |
+| `src/main/shell/window-memory.mjs` | Win32 `EnumWindows`/`GetWindowRect` 采样、`MoveWindow` 精确还原、`windows.json` 持久化 |
+| `src/main/shell/paths.mjs` | 统一本地状态路径（icons / bridge / displays / windows / reaper / settings） |
+| `src/main/filebridge/sync.mjs` | 本地 `bridge/inbox`、`bridge/outbox` ↔ `/sdcard/Download/apk-relay/` 双向同步 |
+| `src/main/daemon/reaper.mjs` | 隐藏后台守护：每 4 秒窗口采样 + 文件桥同步 + 无窗口空闲超时回收运行时 |
+| `src/main/cli.mjs` | 扩展为 M3 总控：多开、`--window`、`--slots`、`--reaper-*`、`--bridge-*`、`--reset-displays`、`--list-windows` |
+| `src/electron/main.cjs` / `renderer.html` | 单实例锁（连续双击 APK 合并到同一壳）、多开 UI、文件桥与守护状态卡片 |
+
+### F.2 实测记录
+
+| 场景 | 结果 |
+|---|---|
+| 多 display 预分配 | `settings put global overlay_display_devices '1280x720/320;1280x720/320'` → `Overlay #1/#2` 对应 displayId 11 / 12（**非连续**，必须动态解析） |
+| 双窗口并行 | NewPipe → display 11，VLC → display 12；两个 scrcpy 5.2 同时在线，均命中 `direct3d11` + `d3d11va` 1024×576 |
+| 窗口记忆 | 拖动/缩放后采样得 NewPipe `1098×647 @ (293,378)`、VLC `970×575 @ (422,406)`；关闭后重开精确还原到同一坐标与尺寸 |
+| 双向文件桥 | 本地 `inbox/test-host.txt` → 设备 `inbox/test-host.txt`；设备 `outbox/test-device.txt` → 本地 `outbox/test-device.txt`；daemon 自动同步 `auto.txt` / `auto2.txt` / `hidden.txt` 均通过 |
+| 空闲回收 | `--idle-minutes=1` 且无窗口，75 s 后 `adb devices` 为空（运行时被 `adb emu kill` 关闭）；随后 Electron 入口冷启自动重新拉起并跑通 F-Droid |
+| 守护进程 | PowerShell `Start-Process -WindowStyle Hidden` 常驻，无黑窗；`reaper.json` 持续更新 activeWindows / savedWindows / bridged / idleSec |
+| 单实例壳层 | Electron `requestSingleInstanceLock` 接管连续双击 APK；所有 scrcpy 窗口关闭后壳层自动退出，Android 运行时由守护按需回收 |
+
+### F.3 新增的三个 Windows / Android 工程坑
+
+1. **改写 `overlay_display_devices` 会重建全部 overlay**：先创建 1 个再创建第 2 个时，第 1 个的 displayId 会从 4 漂移到 5，已打开的 scrcpy 流随之失效。解法：按最大并发数**一次性预分配**全部槽位（≤4），此后不再改动 setting；包名绑定到稳定槽位号，每次启动从 `dumpsys display` 重新解析 `displayId`。
+2. **scrcpy `--window-width/height/x/y` 不等于 Win32 物理像素**：参数正确传入 `1098×647 @ (293,378)` 后，实际 `GetWindowRect` 却是 `747×449 @ (188,222)`（SDL 逻辑坐标/首帧缩放差异）。解法：scrcpy 窗口出现后用 Win32 `MoveWindow` 按 `GetWindowRect` 同坐标系精确落位，并在还原后回写 `windows.json` 防止守护的首次采样覆盖记忆。
+3. **PowerShell 写入 JSON 带 UTF-8 BOM + C# 属性名大写**：`ConvertTo-Json` 输出以 `U+FEFF` 开头导致 Node `JSON.parse` 抛错，且属性名为 `Title/X/Y/Width/Height`。解法：写入端用 `New-Object System.Text.UTF8Encoding($false)`，读取端去除 BOM 并归一化为小写字段；所有含中文/破折号的 PowerShell 脚本统一用 `-EncodedCommand`（UTF-16LE base64）传递以规避控制台编码损坏。
+
+### F.4 M3 范围边界
+
+- 并行上限为 4 个 overlay display（同一 `relay` 运行时）；纯 ARM 应用仍需 `relay-gapps` 单窗口运行，与 `relay` 互斥
+- 嵌入自绘容器、3D 帧率上限、大包 AOT 进度反馈与 M4 安装器自举留待后续
+- 维护入口：`node src/main/cli.mjs --reaper-status | --bridge-status | --list-windows | --reset-displays`
 
 
