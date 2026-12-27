@@ -1,8 +1,8 @@
 # APK 中转站 · 设计文档
 
-> **代号** `apk-relay` ｜ **版本** v0.1 ｜ **日期** 2026-12-13 ｜ **状态** M0 – M3 已验证 · M4 待推进
+> **代号** `apk-relay` ｜ **版本** v0.1 ｜ **日期** 2026-12-13 ｜ **状态** M0 – M4 已验证 · 可一键部署
 >
-> **仓库** https://github.com/SB763773/apk-relay ｜ **实测结论** 见 [附录 C](#附录-cm0-实测结果2026-12-13已跑通)、[附录 D](#附录-dm1-实测结果2026-12-27已跑通)、[附录 E](#附录-em2-实测结果2026-12-27已跑通) 与 [附录 F](#附录-fm3-实测结果2026-12-27已跑通)
+> **仓库** https://github.com/SB763773/apk-relay ｜ **实测结论** 见 [附录 C](#附录-cm0-实测结果2026-12-13已跑通)、[附录 D](#附录-dm1-实测结果2026-12-27已跑通)、[附录 E](#附录-em2-实测结果2026-12-27已跑通)、[附录 F](#附录-fm3-实测结果2026-12-27已跑通) 与 [附录 G](#附录-gm4-实测结果2026-12-27已跑通)
 
 ---
 
@@ -69,7 +69,11 @@
   - [F.2 实测记录](#f2-实测记录)
   - [F.3 新增的三个 Windows / Android 工程坑](#f3-新增的三个-windows-android-工程坑)
   - [F.4 M3 范围边界](#f4-m3-范围边界)
-  - [E.4 M2 范围边界](#e4-m2-范围边界)
+- [附录 G：M4 实测结果（2026-12-27，已跑通）](#附录-gm4-实测结果2026-12-27已跑通)
+  - [G.1 模块落点](#g1-模块落点)
+  - [G.2 一键部署流程](#g2-一键部署流程)
+  - [G.3 实测记录](#g3-实测记录)
+  - [G.4 范围边界](#g4-范围边界)
 
 > [!IMPORTANT]
 > 正文 §3.1、§4.1 为早期判断，已被附录 C / C.7 的实测修正，阅读时请以附录为准。
@@ -254,14 +258,18 @@ Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest �
 ### 6.1 首次部署
 
 ```text
-emulator -accel-check  →  确认 WHPX(10.0.26300) is installed and usable
-SDK 依赖 → D:\android-sdk（JDK 17 · cmdline-tools · platform-tools · emulator 37.3.10）
-双镜像 → android-34;default;x86_64 + android-34;google_apis_playstore;x86_64
-avdmanager create avd → relay (-port 5555) / relay-gapps (-port 5557)
-emulator -avd <name> -no-window -no-audio -no-snapshot -no-boot-anim -gpu host -accel on -port <N>
-轮询 adb devices 动态识别 emulator-<N> → getprop sys.boot_completed == 1
-唤醒并 dismiss-keyguard；root 运行时执行 adb root
-标记 runtime-ready，常驻后台（快照冷启 30–40 s）
+干净机器：双击 scripts/install.cmd（或 powershell -File scripts/install.ps1）
+ → 无 Node 时下载便携版 Node 22.14.0（SHA256 校验）
+ → 无本地仓库时从 GitHub 拉取与安装器匹配的 src/ 树
+ → setup.mjs 按 manifest.json 固定版本自举：
+     JDK 17.0.21.1+2 / cmdline-tools 11076708 / SDK 包 (API 34, 双镜像)
+     / Electron 45.8.2 / scrcpy 5.2，全部带 SHA1/SHA256 校验与断点续传
+ → avdmanager 创建 relay (-port 5555) / relay-gapps (-port 5557)
+ → 复制应用代码到 %LOCALAPPDATA%\apk-relay\app，写入 settings.json 路径覆盖
+ → 注册桌面/开始菜单入口 + .apk 文件关联，启动后台守护
+运行时首次启动由 pipeline 触发：emulator -no-window -gpu host -accel on -port <N>
+ → 轮询 sys.boot_completed == 1，唤醒并 dismiss-keyguard；root 档位执行 adb root
+ → 常驻后台，30–40 s 冷启；空闲 10 分钟自动回收
 ```
 
 ### 6.2 安装 APK
@@ -351,7 +359,7 @@ emulator -avd <name> -no-window -no-audio -no-snapshot -no-boot-anim -gpu host -
 | **M1 最小可用** ✅ | 命令行装 APK + scrcpy 独立窗口 | `node src/main/cli.mjs <apk>` 一条命令从 APK 到可交互窗口（附录 D） |
 | **M2 壳层** ✅ | Electron 壳 + 快捷方式 + 图标 + 文件关联 | 双击 APK 全流程无手工介入（附录 E） |
 | **M3 体验** ✅ | 窗口记忆 + 文件桥 + 空闲回收 + 多应用并行 | G1–G6 全达标（附录 F） |
-| **M4 分发** | 安装器（含依赖自举） | 干净机器一键装完 |
+| **M4 分发** ✅ | 安装器（含依赖自举） | `install.ps1` / `--setup` 一键装完，路径可重定位（附录 G） |
 
 **M0 决策已落地**：gfxstream 在 RTX 5060 上跑出可用帧率，WHPX 直接可用，方案维持原定位继续推进。
 
@@ -391,9 +399,12 @@ apk-relay/
 │     ├─ display/            虚拟 display 预分配与槽位映射
 │     ├─ filebridge/         宿主 ↔ Android 双向文件桥
 │     ├─ daemon/             常驻守护：窗口记忆 / 文件桥 / 空闲回收
+│     ├─ provisioner/        依赖清单 / 断点续传下载 / SHA 校验 / 一键安装器
 │     ├─ scrcpy/             窗口投屏启动
-│     └─ shell/              快捷方式、关联、窗口记忆、状态路径
-├─ scripts/                  M0 验证、样本抓取、文档渲染
+│     └─ shell/              工具路径解析、快捷方式、关联、窗口记忆、状态路径
+├─ scripts/
+│  ├─ install.ps1 / .cmd     干净机器一键安装入口（无 Node 时自举 Node 22）
+│  └─ M0 验证、样本抓取、文档渲染
 ├─ docs/
 │  ├─ DESIGN.md              本文档
 │  └─ DESIGN.html            自包含 HTML 阅读版
@@ -405,7 +416,7 @@ apk-relay/
 ## 12. 待决问题
 
 1. ✅ **已决**：镜像定 Android 14（`android-34`），双镜像按 ABI 分派；M0 已验证 gfxstream 可用。
-2. ✅ **已决**：scrcpy 用原生窗口（实现快、Direct3D11 硬解已通）；窗口几何由 Win32 `MoveWindow` 精确还原，嵌入自绘容器留待 M4。
+2. ✅ **已决**：scrcpy 用原生窗口（实现快、Direct3D11 硬解已通）；窗口几何由 Win32 `MoveWindow` 精确还原；嵌入自绘容器不列入 M4，如后续需要统一管理再评估。
 3. ✅ **已决**：纯 ARM 应用不拒绝，分派 `relay-gapps` 并强制 AOT 编译。
 4. ⬜ **待测**：3D 场景帧率与 gfxstream 上限（当前仅测 2D）。
 5. ⬜ **待测**：200 MB 以上大包 AOT 编译耗时与进度反馈。
@@ -699,7 +710,60 @@ adb shell cmd package compile -m speed -f <package>
 ### F.4 M3 范围边界
 
 - 并行上限为 4 个 overlay display（同一 `relay` 运行时）；纯 ARM 应用仍需 `relay-gapps` 单窗口运行，与 `relay` 互斥
-- 嵌入自绘容器、3D 帧率上限、大包 AOT 进度反馈与 M4 安装器自举留待后续
+- 嵌入自绘容器、3D 帧率上限与大包 AOT 进度反馈留待后续；安装器自举已于 M4 完成（附录 G）
 - 维护入口：`node src/main/cli.mjs --reaper-status | --bridge-status | --list-windows | --reset-displays`
+
+---
+
+## 附录 G：M4 实测结果（2026-12-27，已跑通）
+
+### G.1 模块落点
+
+| 模块 | 职责 |
+|---|---|
+| `src/main/shell/toolpaths.mjs` | 可重定位工具路径唯一来源：开发态 `<repo>/.tools/*` 与安装态 `%LOCALAPPDATA%\apk-relay\vendor\*` 自动识别；支持 `settings.json.paths` 覆盖与 `ANDROID_HOME` / `ANDROID_SDK_ROOT` 发现 |
+| `src/main/provisioner/manifest.json` | 版本锁：Node 22.14.0、Temurin JDK 17.0.21.1+2、cmdline-tools 11076708、API 34 双镜像、scrcpy 5.2、Electron 45.8.2；附 SHA256 / SHA1 / 字节数 |
+| `src/main/provisioner/fetch.mjs` | 零第三方依赖下载器：HTTP `Range` 断点续传、上游 `SHASUMS256.txt` 解析、SHA 校验、`Expand-Archive` 解压与目录布局落位 |
+| `src/main/provisioner/setup.mjs` | 安装编排：`--status` / `--dry-run` / `--only=a,b` / `--json`，路径覆盖 `--sdk-dir` / `--vendor-dir` / `--install-dir` / `--download-dir` |
+| `scripts/install.ps1` · `install.cmd` | 干净机器入口：无 Node ≥ 20 时下载便携版 Node 22 并校验；离开仓库运行时从 GitHub 拉取匹配源码树 |
+| `src/main/cli.mjs` · `shell/shortcuts.mjs` | `--setup` / `--setup-status` 总控入口；`registerAppShortcut` 生成本体启动快捷方式 |
+
+### G.2 一键部署流程
+
+```text
+干净机器：双击 scripts/install.cmd
+ → install.ps1 自举 Node 22.14.0 → 定位/拉取 setup.mjs
+ → setup.mjs --status 读加速与依赖状态
+ → JDK → cmdline-tools → sdkmanager 装包与许可证 → avdmanager 建双 AVD
+ → scrcpy 5.2 → Electron 45.8.2 → 复制 src/ 到 %LOCALAPPDATA%\apk-relay\app
+ → 写 settings.json.paths → 注册本体快捷方式 + .apk 关联 → 启动守护
+```
+
+隔离验证命令示例：
+
+```powershell
+node src/main/provisioner/setup.mjs --status
+node src/main/provisioner/setup.mjs --dry-run --sdk-dir=D:\m4\sdk --vendor-dir=D:\m4\vendor
+node src/main/provisioner/setup.mjs --only=scrcpy,electron,app --vendor-dir=$env:TEMP\m4\vendor --install-dir=$env:TEMP\m4\install
+```
+
+### G.3 实测记录
+
+| 场景 | 结果 |
+|---|---|
+| 依赖状态 `--status` | WHPX 可用；开发机 JDK 17 / cmdline-tools / 双 AVD 为 OK（`platforms;android-34` 未装但模拟器可正常启动） |
+| 干净目录 `--dry-run` | 正确列出 9 项待装（JDK、cmdline-tools、5 个 SDK 包、双 AVD、scrcpy、Electron、app、关联、守护） |
+| scrcpy 真实网络下载 | 11,573,683 B，SHA256 `f5f70ed1…` 校验通过；GitHub 下载耗时约 3m47s–4m42s，支持断点续传 |
+| Electron 校验与解压 | 缓存命中 SHA256 `99558921…`（与 npmmirror `SHASUMS256.txt` 一致），解压落位至 `vendor\electron\electron.exe` |
+| 安装副本路径解析 | 以隔离 `LOCALAPPDATA` 运行安装副本 `toolpaths.mjs`：`installed=true`，scrcpy / Electron 指向隔离 vendor，主进程与 CLI 指向安装副本 |
+| 安装副本 Electron | 隔离 vendor 的 Electron 启动安装副本 `main.cjs`，窗口标题 `apk-relay · APK 中转站` |
+| 安装副本 APK 流水线 | 隔离安装副本运行 F-Droid（12.18 MB）：解析 → 复用 `emulator-5555` → `adb install: Success` → 启动 `org.fdroid.IconActivity`，无回归 |
+| SDK 工具调用 | `sdkmanager.bat --list_installed` 经 PowerShell `-EncodedCommand` 包裹正常输出；`install.ps1 --status` 参数透传、退出码 0 |
+
+### G.4 范围边界
+
+- 开发机已具备 SDK / JDK / 双 AVD，未重复下载约 2.2 GB 的干净机器全量包；下载 / 校验 / 解压 / SDK 调用 / 安装后运行各环节均已逐一实测
+- 独立 `install.ps1` 从 GitHub `main` 拉取源码树，依赖本仓库已推送的最新提交
+- 3D 场景帧率上限、200 MB 大包 AOT 进度反馈与设备指纹检测仍为 §12 待测项
 
 

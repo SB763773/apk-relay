@@ -58,6 +58,34 @@ $created | ForEach-Object { Write-Output $_ }
   return runPs(script).split(/\r?\n/).filter(Boolean);
 }
 
+// Desktop + Start Menu shortcut for the launcher shell itself (M4 clean-machine entry).
+export function registerAppShortcut({ icoPath } = {}) {
+  const launcher = resolveLauncherCommand();
+  const name = 'apk-relay.lnk';
+  const desktop = path.join(os.homedir(), 'Desktop', name);
+  const startMenu = path.join(START_MENU_DIR, name);
+  const icon = icoPath && fs.existsSync(icoPath) ? `${icoPath},0` : '';
+  const script = `
+$ws = New-Object -ComObject WScript.Shell
+$targets = @(${psQuote(desktop)}, ${psQuote(startMenu)})
+$created = @()
+foreach ($p in $targets) {
+  $dir = Split-Path -Parent $p
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  $lnk = $ws.CreateShortcut($p)
+  $lnk.TargetPath = ${psQuote(launcher.bin)}
+  $lnk.Arguments = ${psQuote(`"${launcher.main}"`)}
+  $lnk.WorkingDirectory = ${psQuote(ROOT)}
+  $lnk.Description = 'apk-relay · APK 中转站'
+  if (${psQuote(icon)} -ne '') { $lnk.IconLocation = ${psQuote(icon)} }
+  $lnk.Save()
+  $created += $p
+}
+$created | ForEach-Object { Write-Output $_ }
+`;
+  return runPs(script).split(/\r?\n/).filter(Boolean);
+}
+
 export function unregisterShortcut(packageName, appName) {
   const paths = shortcutPaths(packageName, appName);
   const removed = [];

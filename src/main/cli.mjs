@@ -20,6 +20,7 @@ function parseArgs(argv) {
     reaperStart: false, reaperStop: false, reaperStatus: false,
     bridgeOnce: false, bridgeStatus: false, resetDisplays: false,
     listWindows: false, alwaysOnTop: false, window: null,
+    setup: false, setupStatus: false,
   };
   for (const a of argv) {
     if (a === '--no-scrcpy') opts.noScrcpy = true;
@@ -35,6 +36,8 @@ function parseArgs(argv) {
     else if (a === '--bridge-status') opts.bridgeStatus = true;
     else if (a === '--reset-displays') opts.resetDisplays = true;
     else if (a === '--list-windows') opts.listWindows = true;
+    else if (a === '--setup') opts.setup = true;
+    else if (a === '--setup-status') opts.setupStatus = true;
     else if (a.startsWith('--display-id=')) opts.displayId = Number(a.split('=')[1]);
     else if (a.startsWith('--max-size=')) opts.maxSize = Number(a.split('=')[1]);
     else if (a.startsWith('--runtime=')) opts.runtime = a.split('=')[1];
@@ -81,6 +84,8 @@ apk-relay M3 — APK → 独立窗口 / 多窗口并行 / 文件桥 / 空闲回�
   --bridge-status       查看文件桥目录与待传文件
   --reset-displays      清理全部虚拟 display
   --list-windows        查看已记住的窗口尺寸与位置
+  --setup               执行 M4 一键安装 / 依赖自举
+  --setup-status        查看依赖安装状态
   -h, --help            显示帮助
 
 示例:
@@ -114,6 +119,11 @@ async function main() {
   if (opts.reaperStart) console.log('[reaper]', JSON.stringify(ensureDaemon()));
   if (opts.reaperStatus) console.log('[reaper]', JSON.stringify(readJson(REAPER_FILE, {}), null, 2));
   if (opts.listWindows) console.log('[windows]', JSON.stringify(readWindowMemory(), null, 2));
+  if (opts.setupStatus || opts.setup) {
+    const { runSetup } = await import('./provisioner/setup.mjs');
+    await runSetup(opts.setupStatus ? ['--status'] : []);
+    if (!opts.apks.length) return;
+  }
 
   const serial = firstOnlineSerial();
   if (opts.bridgeStatus) console.log('[bridge]', JSON.stringify(bridgeStatus(adb, serial), null, 2));
@@ -131,6 +141,7 @@ async function main() {
 
   const hasAction = opts.reaperStart || opts.reaperStop || opts.reaperStatus || opts.listWindows ||
                     opts.bridgeStatus || opts.bridgeOnce || opts.resetDisplays ||
+                    opts.setupStatus || opts.setup ||
                     opts.idleMinutes !== null || opts.bridge !== null;
   if (!opts.apks.length) {
     if (!hasAction) console.log(HELP);

@@ -1,12 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { toolStatus } from '../shell/toolpaths.mjs';
 
-export const SDK = 'D:\\android-sdk';
-export const SCRCPY = 'D:\\2026-12-06-16-08-01\\.tools\\scrcpy\\scrcpy-win64-v5.2\\scrcpy.exe';
-export const EMULATOR = path.join(SDK, 'emulator', 'emulator.exe');
-export const ADB_BIN = path.join(SDK, 'platform-tools', 'adb.exe');
-export const LOG_DIR = path.join(SDK, 'relay-logs');
+const TOOLS = toolStatus();
+export const SDK = TOOLS.sdkRoot;
+export const SCRCPY = TOOLS.scrcpy;
+export const EMULATOR = TOOLS.emulator;
+export const ADB_BIN = TOOLS.adb;
+export const LOG_DIR = TOOLS.logDir;
 
 export const RUNTIMES = {
   relay: {

@@ -1,12 +1,15 @@
 // Resolve the GUI-less launch command used by shortcuts and .apk file association.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {
+  ROOT, CODE_ROOT, IS_INSTALLED,
+  resolveElectronExe, resolveElectronMain, resolveBridgeMain,
+} from './toolpaths.mjs';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-export const ELECTRON_EXE = path.join(ROOT, '.tools', 'electron-app', 'node_modules', 'electron', 'dist', 'electron.exe');
-export const ELECTRON_MAIN = path.join(ROOT, 'src', 'electron', 'main.cjs');
-export const BRIDGE_MAIN = path.join(ROOT, 'src', 'main', 'bridge.mjs');
+export { ROOT, CODE_ROOT, IS_INSTALLED };
+export const ELECTRON_EXE = resolveElectronExe();
+export const ELECTRON_MAIN = resolveElectronMain();
+export const BRIDGE_MAIN = resolveBridgeMain();
 
 export function resolveLauncherCommand() {
   if (fs.existsSync(ELECTRON_EXE) && fs.existsSync(ELECTRON_MAIN)) {

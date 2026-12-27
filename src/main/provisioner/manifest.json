@@ -1,0 +1,53 @@
+{
+  "versions": {
+    "node": "22.14.0",
+    "jdk": "17.0.21.1+2",
+    "cmdlineTools": "11076708",
+    "androidApi": 34,
+    "emulator": "37.3.10",
+    "scrcpy": "5.2",
+    "electron": "45.8.2"
+  },
+  "downloads": {
+    "node": {
+      "url": "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip",
+      "sha256": "55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217",
+      "sha256Url": "https://nodejs.org/dist/v22.14.0/SHASUMS256.txt",
+      "layout": "node"
+    },
+    "jdk": {
+      "url": "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse",
+      "sha256": "eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87",
+      "layout": "jdk"
+    },
+    "cmdlineTools": {
+      "url": "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip",
+      "sha1": "3d2917302740f476999a091bc5558837c7a863c5",
+      "size": 153583359,
+      "layout": "cmdlineTools"
+    },
+    "scrcpy": {
+      "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.2/scrcpy-win64-v5.2.zip",
+      "sha256": "f5f70ed1f7fa09577f1b6d79743623bfd52f325c5e4d3c37eec6771d8234e0fa",
+      "layout": "scrcpy"
+    },
+    "electron": {
+      "url": "https://npmmirror.com/mirrors/electron/45.8.2/electron-v45.8.2-win32-x64.zip",
+      "fallbackUrl": "https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip",
+      "sha256": "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3",
+      "sha256Url": "https://npmmirror.com/mirrors/electron/45.8.2/SHASUMS256.txt",
+      "layout": "electron"
+    }
+  },
+  "sdkPackages": [
+    "platforms;android-34",
+    "platform-tools",
+    "emulator",
+    "system-images;android-34;default;x86_64",
+    "system-images;android-34;google_apis_playstore;x86_64"
+  ],
+  "avds": [
+    { "name": "relay", "package": "system-images;android-34;default;x86_64", "device": "pixel_6", "adbPort": 5555 },
+    { "name": "relay-gapps", "package": "system-images;android-34;google_apis_playstore;x86_64", "device": "pixel_6", "adbPort": 5557 }
+  ]
+}
