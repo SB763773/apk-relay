@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>apk-relay · APK 中转站</title>
+<style>
+:root{--bg:#f6f8fb;--surface:#fff;--text:#1e293b;--muted:#64748b;--border:#e2e8f0;--accent:#2563eb;--soft:#eff6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:24px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+h1{margin:0;font-size:20px;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:12px;margin-top:2px}
+.badge{background:var(--soft);color:var(--accent);border-radius:99px;padding:4px 12px;font-size:11px;font-weight:600}
+.drop{border:2px dashed #cbd5e1;border-radius:14px;background:var(--surface);padding:30px 20px;text-align:center;transition:.18s;cursor:pointer}
+.drop.over{border-color:var(--accent);background:var(--soft)}
+.drop strong{display:block;font-size:15px;margin-bottom:4px}
+.drop span{color:var(--muted);font-size:12px}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 14px;font-size:12px;cursor:pointer;margin-top:16px}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+.log{background:#0f172a;color:#cbd5e1;border-radius:10px;padding:12px 14px;font:11.5px/1.6 Consolas,"Cascadia Code",monospace;height:190px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;margin-top:16px}
+.status{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;font-size:12px;color:var(--muted)}
+.status div{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+.status b{display:block;color:var(--text);font-weight:600;margin-top:2px;word-break:break-all}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.note{font-size:11px;color:var(--muted);margin-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>apk-relay · APK 中转站</h1><div class="sub">双击 APK → 自动分派运行时 → 独立窗口，全程无模拟器界面</div></div>
+  <span class="badge" id="badge">就绪</span>
+</header>
+<div class="drop" id="drop">
+  <strong>拖入 APK 文件，或点击选择</strong>
+  <span>自动解析 ABI / 图标 / 快捷方式，按 ABI 分派 relay 或 relay-gapps</span>
+  <div><button class="btn primary" id="pick">选择 APK</button></div>
+</div>
+<div class="log" id="log">等待任务...</div>
+<div class="status">
+  <div>.apk 文件关联<b id="assoc">-</b></div>
+  <div>已创建快捷方式<b id="shortcuts">-</b></div>
+</div>
+<div class="actions">
+  <button class="btn" id="reg">注册 .apk 关联</button>
+  <button class="btn" id="unreg">卸载关联</button>
+  <button class="btn" id="showlog">打开运行日志</button>
+  <button class="btn" id="quit">退出壳层</button>
+</div>
+<div class="note">退出壳层不会关闭常驻的 Android 运行时；需要释放内存时可在命令行执行 adb emu kill。</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const api = window.apkRelay;
+let busy = false;
+function append(line){ $('log').textContent += line + '\n'; $('log').scrollTop = $('log').scrollHeight; }
+async function refresh(){
+  const s = await api.invoke('get-status');
+  $('assoc').textContent = s.assoc;
+  $('shortcuts').textContent = s.shortcuts + ' 个';
+}
+api.on('log', append);
+api.on('busy', (v) => { busy = v; $('badge').textContent = v ? '运行中' : '就绪'; $('pick').disabled = v; });
+api.on('done', (r) => {
+  $('badge').textContent = r.ok ? '已启动' : '失败';
+  if (r.error) append('[错误] ' + r.error);
+});
+async function open(p){ if(p && !busy){ append('▶ ' + p); await api.invoke('open-apk', p); } }
+$('pick').onclick = async (e) => { e.stopPropagation(); const p = await api.invoke('pick-apk'); open(p); };
+$('drop').onclick = async () => { const p = await api.invoke('pick-apk'); open(p); };
+const drop = $('drop');
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); open(e.dataTransfer.files[0]?.path); };
+$('reg').onclick = async () => { const r = await api.invoke('register-assoc'); append('已注册 .apk 关联 → ' + r.progId); refresh(); };
+$('unreg').onclick = async () => { const r = await api.invoke('unregister-assoc'); append('已卸载，恢复 ' + (r.restoredProgId || '无')); refresh(); };
+$('showlog').onclick = () => api.invoke('open-log');
+$('quit').onclick = () => api.invoke('quit');
+refresh();
+</script>
+</body>
+</html>

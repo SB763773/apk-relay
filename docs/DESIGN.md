@@ -59,6 +59,11 @@
   - [D.2 实测记录](#d2-实测记录)
   - [D.3 新增的两个 Windows 工程坑](#d3-新增的两个-windows-工程坑)
   - [D.4 M1 范围边界](#d4-m1-范围边界)
+- [附录 E：M2 实测结果（2026-12-27，已跑通）](#附录-em2-实测结果2026-12-27已跑通)
+  - [E.1 模块落点](#e1-模块落点)
+  - [E.2 实测记录](#e2-实测记录)
+  - [E.3 新增的两个 Windows 工程坑](#e3-新增的两个-windows-工程坑)
+  - [E.4 M2 范围边界](#e4-m2-范围边界)
 
 > [!IMPORTANT]
 > 正文 §3.1、§4.1 为早期判断，已被附录 C / C.7 的实测修正，阅读时请以附录为准。
@@ -133,20 +138,9 @@ BIOS       N.1.33MRO54（2026-03）
 | `VMMonitorModeExtensions` | `False` | **假象** |
 | `SLAT` | `False` | **假象** |
 
-**结论**：VT-x 在 BIOS 中本来就是开启的（否则 hypervisor 起不来）。三个 `False` 是 Hyper-V hypervisor 接管 VT 后 Windows 撤走分配的必然结果。
+**误判成因**：VT-x 在 BIOS 中本来就是开启的（否则 hypervisor 起不来）。三个 `False` 是 Hyper-V hypervisor 接管 VT 后 Windows 撤走分配的必然结果；`Win32_OptionalFeature` 报 `HypervisorPlatform` 未启用同样是误报。
 
-**因此**：不需要进 BIOS。需要做的是把 VT 从 VBS 手里释放出来：
-
-```powershell
-# 管理员 PowerShell
-bcdedit /set hypervisorlaunchtype off
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity" /v Enabled /t REG_DWORD /d 0 /f
-# 或：Windows 安全中心 → 设备安全性 → 内核隔离详细信息 → 内存完整性 → 关闭
-```
-
-重启后应有 `HypervisorPresent=False`、`VBS_Status=0`、`VTfirmwareEnabled=True`。
-
-**副作用**：WSL2 / Docker Desktop / Windows 沙盒失效（本机均未安装，无影响）；内存完整性防护消失（安全边际降低，需用户知晓并确认）。
+**现行结论**：以 `emulator -accel-check` 为唯一判据。实测返回 `WHPX(10.0.26300) is installed and usable`，**不需要进 BIOS、不需要关闭内存完整性、不需要重启**。原计划中的 `bcdedit /set hypervisorlaunchtype off` 与关闭 HVCI 命令**不要执行**。
 
 ### 3.2 家庭版限制
 
@@ -179,8 +173,7 @@ reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorE
 > **实测修正（[附录 C.7](#c7-对设计的影响需要改的地方)）**：WHPX 已直接可用，现采用 **WHPX 先行**；AEHD 仅留作后续追极限帧率时的对比项，无需为此关闭内存完整性。
 
 > [!TIP]
-> **M0 起步例外**：首次验证建议先启用 `HypervisorPlatform` 走 **WHPX**（保留内存完整性，不牺牲系统安全），把 gfxstream 与多显示的结论先拿到。M0 通过、且确认要追极限帧率时，再转 AEHD 做对比。两条路互斥，各需一次重启。
-> 启用 WHPX：`dism /online /enable-feature /featurename:HypervisorPlatform /all /norestart`（家庭版可行性待实测，失败则只能走 AEHD）
+> **现行做法**：先跑 `emulator -accel-check`；WHPX 可用即直接使用（保留内存完整性）。仅当未来确认要追极限帧率、且用户接受关闭内存完整性时，再切 AEHD 做对比。两条路互斥，切换各需一次重启。
 
 > [!IMPORTANT]
 > 主线 QEMU 不认识 AEHD——AEHD 是 Google 为 qemu2（Android Emulator）写的。因此运行时引擎必须用 **cmdline-tools 里的 `emulator.exe`**，而不是社区版 QEMU。这决定了 §5 的依赖清单。
@@ -233,11 +226,20 @@ Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest �
 └────────────────────┼────────────────────────────────────┘
                      │ adb (tcp 5555 / localhost)
 ┌────────────────────▼────────────────────────────────────┐
-│  Android x86_64 guest  (emulator -no-window + AEHD)     │
+│  Android x86_64 guest (emulator -no-window + WHPX)      │
 │   SurfaceFlinger ─ gfxstream ──► 宿主 D3D11 / RTX 5060  │
 │   MediaCodec(avc) ──► adb 通道 ──► 壳层硬解 → 窗口      │
 └──────────────────────────────────────────────────────────┘
 ```
+
+**双运行时按 ABI 分派**（M0 实测确认单一镜像无法兼得，见 [附录 C.6](#c6-镜像选择的硬权衡决定架构形态)）：
+
+| 运行时 | 镜像 | adb 端口 | 承接 | 窗口能力 |
+|---|---|---|---|---|
+| `relay` | `android-34;default;x86_64` | 5555 | 含 x86/x86_64 或纯 Java 的 APK | root + 多 display |
+| `relay-gapps` | `android-34;google_apis_playstore;x86_64` | 5557 | 纯 arm64 商业 APK | 单窗口（内置 ARM 转译） |
+
+两者内存互斥，切换时自动关闭另一运行时；快照冷启约 30–40 s。
 
 ---
 
@@ -246,45 +248,46 @@ Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest �
 ### 6.1 首次部署
 
 ```text
-检测 VT 状态（§3.1 三项）
- ├ 未释放 → 引导用户关闭内存完整性并重启，流程中止
- ├ AEHD 未装 → 安装（需管理员，一次）
- └ 镜像缺失 → 下载 system-image x86_64（约 1.2GB，断点续传 + SHA256 校验）
-avdmanager create avd --name relay --package "system-images;android-14;default;x86_64" --device pixel_6
-emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
-轮询 adb wait-for-device → getprop sys.boot_completed == 1
-标记 runtime-ready，常驻后台
+emulator -accel-check  →  确认 WHPX(10.0.26300) is installed and usable
+SDK 依赖 → D:\android-sdk（JDK 17 · cmdline-tools · platform-tools · emulator 37.3.10）
+双镜像 → android-34;default;x86_64 + android-34;google_apis_playstore;x86_64
+avdmanager create avd → relay (-port 5555) / relay-gapps (-port 5557)
+emulator -avd <name> -no-window -no-audio -no-snapshot -no-boot-anim -gpu host -accel on -port <N>
+轮询 adb devices 动态识别 emulator-<N> → getprop sys.boot_completed == 1
+唤醒并 dismiss-keyguard；root 运行时执行 adb root
+标记 runtime-ready，常驻后台（快照冷启 30–40 s）
 ```
 
 ### 6.2 安装 APK
 
 ```text
 拖入 / 双击 APK
- → 解析 Manifest：包名、ABI 列表、minSdk、targetSdk
- → 若不含 x86_64 且不含 x86：
-     提示「纯 ARM 应用，需 ndk_translation 转译，性能与稳定性不保证」
-     （可选：自动注入 libndk_translation）
+ → 解析 Binary AXML：包名、版本、minSdk、launcher、ABI 列表
+ → 按 ABI 分派运行时：native64/native32/pure-java → relay；translated → relay-gapps
+ → 运行时互斥切换（关闭另一运行时）
  → adb install -r -g
- → 提取图标 → 生成桌面 + 开始菜单快捷方式（程序\apk-relay\）
+ → translated 档位追加强制 AOT：cmd package compile -m speed -f <pkg>（防 Nterp SIGSEGV）
+ → 提取应用图标 → 生成桌面 + 开始菜单快捷方式（程序\apk-relay\）
  → 注册 .apk 文件关联
 ```
 
 ### 6.3 启动应用
 
 ```text
-快捷方式启动（传入包名）
- → 运行时未就绪？先拉起（二次启动 <3s）
- → am start -n <pkg>/<launcher activity>
- → scrcpy --serial localhost:5555 --window-title=<应用名> --max-size=1280
- → 窗口按包名读取记忆尺寸，还原上次位置
+快捷方式 / 文件关联启动（传入 APK 路径）
+ → 解析 launchers → cmd package resolve-activity --brief 校验
+ → am force-stop <pkg> → am start -W -n <pkg>/<activity>
+ → scrcpy --serial emulator-<N> --window-title=<pkg> — apk-relay --max-size=1280
+ → 窗口尺寸记忆与多 display 并行属于 M3
 ```
 
 ### 6.4 回收
 
 ```text
-窗口全关闭 → 空闲计时（默认 10 分钟）
+当前策略：运行时常驻后台，便于二次启动秒开
+计划（M3）：窗口全关闭 → 空闲计时（默认 10 分钟）
  → 超时则 suspend AVD / 关闭 emulator 进程，释放内存
- → 下次启动重新冷启（首次 <15s）
+ → 下次启动重新冷启（快照约 30–40 s）
 ```
 
 ---
@@ -295,10 +298,10 @@ emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
 
 | 环节 | 损耗 | 能否消除 |
 |---|---|---|
-| 软件渲染（VT 未释放） | 帧率崩到 10% 以下 | ✅ §3.1 释放 VT 即消除 |
-| ARM so → x86 指令翻译 | 20–60% | ⚠️ 用 x86_64 镜像可避免绝大多数；纯 ARM 应用仍需 `libndk_translation`，无法消除 |
+| 软件渲染（硬件加速不可用） | 帧率崩到 10% 以下 | ✅ WHPX 已可用，无需任何系统改动 |
+| ARM so → x86 指令翻译 | 20–60% | ⚠️ 用 `relay` 跑 x86_64 包可避免；纯 ARM 走 `relay-gapps` 的 `libndk_translation`，无法消除 |
 | 图形栈转换（gfxstream → D3D11） | 15–30% | ⚠️ 结构性，业界最优也只能压到这里 |
-| 同架构硬件虚拟化（AEHD） | 5–10% | 必要成本 |
+| 同架构硬件虚拟化（WHPX） | 略高于 AEHD 5–15% | 必要成本；换来内存完整性不关闭 |
 | H.264 编解码（scrcpy） | 延迟 15–40ms | 可调 `--max-size` / 码率权衡 |
 
 ### 7.2 分场景预期（本机，经验量级）
@@ -318,14 +321,14 @@ emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
 
 | ID | 风险 | 概率 | 影响 | 对策 |
 |---|---|---|---|---|
-| R1 | VT 被 VBS 独占，AEHD 装不上 | **已发生** | 阻塞 | §3.1 释放流程，首次启动强制检测 |
-| R2 | AEHD 与 Hyper-V 互斥，用户同时开 WSL2/Docker 会冲突 | 高 | 中 | 启动时检测 `HypervisorPresent`，冲突则明确报错 |
-| R3 | 纯 ARM APK 需转译，兼容性差 | 高 | 中 | 安装前解析 ABI 并给出明确预警，不静默失败 |
+| R1 | VT 被 VBS 独占，AEHD 装不上 | **已证伪** | — | `emulator -accel-check` 实测 WHPX 直接可用，无需释放 VT，见附录 C.1 |
+| R2 | AEHD 与 Hyper-V 互斥 | 不适用 | — | 当前不用 AEHD；WHPX 与 VBS / WSL2 共存 |
+| R3 | 纯 ARM APK 需转译，兼容性差 | 高 | 中 | 按 ABI 分派 `relay-gapps`，安装后强制 AOT，见附录 C.5 |
 | R4 | 手游反虚拟化检测 → 封号 | 中 | **高** | 文档明示；对带反外挂的游戏不承诺可用 |
 | R5 | 家庭版无 Hyper-V，GPU-PV/直通路线不可用 | 已确认 | 高 | 已放弃该路线，见 §3.2 |
-| R6 | 15.7GB 内存，运行时分配过大会挤爆宿主 | 中 | 中 | 默认 4GB，可调 2–8GB；空闲回收 |
-| R7 | gfxstream 在 RTX 50 系驱动上表现未知 | 中 | 高 | M0 阶段先做单点验证，不通过则降级 swiftshader |
-| R8 | 系统镜像分发体积大（1.2GB+）且含 Google 组件合规问题 | 中 | 中 | 用 AOSP default 镜像，首次运行按需下载而非内置 |
+| R6 | 15.7GB 内存，两个运行时同时跑会挤爆宿主 | 中 | 中 | 双运行时内存互斥，切换时自动关闭另一运行时 |
+| R7 | gfxstream 在 RTX 50 系驱动上表现未知 | **已验证** | — | 命中 RTX 5060，2D 45.9 fps；3D 场景仍待测 |
+| R8 | 系统镜像体积大（双镜像）且 Play 组件合规问题 | 中 | 中 | 首次运行按需下载；合规样本仅用 F-Droid 开源应用 |
 
 ---
 
@@ -333,13 +336,13 @@ emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
 
 | 阶段 | 交付 | 出口条件 |
 |---|---|---|
-| **M0 底座验证** | VT 释放 + AEHD + emulator 手动启动 Android | `adb devices` 能连上，`gfxstream` 正常出画面，3D 场景帧率实测有数字 |
-| **M1 最小可用** | 命令行装 APK + scrcpy 独立窗口 | 一条命令从 APK 到可交互窗口 |
-| **M2 壳层** | Electron 壳 + 快捷方式 + 图标 + 文件关联 | 双击 APK 全流程无手工介入 |
+| **M0 底座验证** ✅ | WHPX + gfxstream + 双镜像验证 | `adb devices` 连通，gfxstream 命中 RTX 5060，2D 实测 45.9 fps（附录 C） |
+| **M1 最小可用** ✅ | 命令行装 APK + scrcpy 独立窗口 | `node src/main/cli.mjs <apk>` 一条命令从 APK 到可交互窗口（附录 D） |
+| **M2 壳层** ✅ | Electron 壳 + 快捷方式 + 图标 + 文件关联 | 双击 APK 全流程无手工介入（附录 E） |
 | **M3 体验** | 窗口记忆 + 文件桥 + 空闲回收 + 多应用并行 | G1–G6 全达标 |
 | **M4 分发** | 安装器（含依赖自举） | 干净机器一键装完 |
 
-**M0 是决策点**：若 gfxstream 在 RTX 5060 上跑不出可用帧率，整个方案的性能预期要下调，需回头重新评估是否值得继续（届时备用方案见 §12）。
+**M0 决策已落地**：gfxstream 在 RTX 5060 上跑出可用帧率，WHPX 直接可用，方案维持原定位继续推进。
 
 ---
 
@@ -362,33 +365,36 @@ emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
 ```text
 apk-relay/
 ├─ src/
-│  ├─ main/                 Electron 主进程
-│  │  ├─ provisioner/       依赖下载、校验、版本锁
-│  │  ├─ runtime/           emulator 启停、AVD 管理、健康检查
-│  │  ├─ adb/               adb 封装（install / am start / forward）
-│  │  ├─ scrcpy/            投屏客户端与窗口宿主
-│  │  ├─ apk/               binary XML 解析、图标提取、ABI 判定
-│  │  └─ shell/             快捷方式、注册表文件关联
-│  ├─ renderer/             窗口 UI、首次引导、设置页
-│  └─ shared/               类型、IPC 契约
-├─ assets/
-│  └─ manifest.json         镜像与工具版本清单 + 校验和
+│  ├─ electron/              Electron 启动壳（M2）
+│  │  ├─ main.cjs            主进程、IPC、.apk 命令行入口
+│  │  ├─ preload.cjs         contextBridge 安全 IPC 桥
+│  │  └─ renderer.html       拖放与状态 UI
+│  └─ main/
+│     ├─ cli.mjs             CLI 入口
+│     ├─ bridge.mjs          无 Electron 时的关联兜底入口
+│     ├─ pipeline.mjs        共享 APK → 独立窗口流水线
+│     ├─ apk/                zip / AXML / ARSC / 图标 / ABI 解析
+│     ├─ adb/                adb 封装与强制 AOT
+│     ├─ runtime/            双运行时生命周期
+│     ├─ scrcpy/             窗口投屏启动
+│     └─ shell/              快捷方式、.apk 文件关联、启动命令解析
+├─ scripts/                  M0 验证、样本抓取、文档渲染
 ├─ docs/
-│  ├─ DESIGN.md             本文档
-│  └─ M0-VERIFY.md          M0 实测记录（帧率、兼容性矩阵）
-└─ vendor/                  可选内置工具（adb / scrcpy 二进制）
+│  ├─ DESIGN.md              本文档
+│  └─ DESIGN.html            自包含 HTML 阅读版
+└─ samples/                  合规 APK 与渲染截图（不入 git）
 ```
 
 ---
 
 ## 12. 待决问题
 
-1. **M0 先验**：gfxstream 在 RTX 5060 + 最新驱动下的真实帧率——这是 Go/No-Go 的唯一硬指标，必须先测。
-2. 系统镜像版本：Android 14 还是 15？15 对 gfxstream 支持更好但镜像更大。
-3. 是否内置 `libndk_translation`：内置则开箱即用但增加体积与合规负担。
-4. scrcpy 窗口是嵌入自绘容器还是直接用 scrcpy 原生窗口：前者可控性强，后者实现快。
-5. 纯 ARM 应用的处理策略：硬性拒绝、警告放行、还是自动注入转译层。
-6. 备用方案：若 gfxstream 不达标，是否退化为「不追求 3D、只做 2D 应用」的窄定位产品。
+1. ✅ **已决**：镜像定 Android 14（`android-34`），双镜像按 ABI 分派；M0 已验证 gfxstream 可用。
+2. ✅ **已决**：scrcpy 先用原生窗口（实现快、Direct3D11 硬解已通）；嵌入自绘容器留待 M3。
+3. ✅ **已决**：纯 ARM 应用不拒绝，分派 `relay-gapps` 并强制 AOT 编译。
+4. ⬜ **待测**：3D 场景帧率与 gfxstream 上限（当前仅测 2D）。
+5. ⬜ **待测**：200 MB 以上大包 AOT 编译耗时与进度反馈。
+6. ⬜ **待测**：设备指纹 SDK 对虚拟环境的检测（另选合规样本验证）。
 
 ---
 
@@ -590,5 +596,49 @@ adb shell cmd package compile -m speed -f <package>
 - 每应用独立 display / 多窗口并行属于 M3；M1 为单窗口投屏，但 `cli.mjs` 已预留 `--display-id=N`
 - 桌面快捷方式、图标提取、文件关联、窗口尺寸记忆属于 M2
 - `--runtime=NAME` 为调试用覆盖开关，默认按 ABI 自动分派
+
+---
+
+## 附录 E：M2 实测结果（2026-12-27，已跑通）
+
+**出口条件达成**：双击桌面快捷方式或直接双击 `.apk` → Electron 壳 → 解析 / 图标 / 快捷方式 → 运行时 → 安装 → scrcpy 独立窗口，全程无手工介入、无模拟器界面、无控制台黑窗。
+
+### E.1 模块落点
+
+| 文件 | 职责 |
+|---|---|
+| `src/main/pipeline.mjs` | 共享 6 步流水线（解析→图标/快捷方式→运行时→安装→启动→scrcpy） |
+| `src/main/cli.mjs` | CLI 薄封装（复用 pipeline） |
+| `src/main/bridge.mjs` | 无 Electron 时的关联兜底入口，含错误弹窗与日志 |
+| `src/main/apk/stringpool.mjs` | AXML / ARSC 共用的二进制字符串池解析 |
+| `src/main/apk/arsc.mjs` | `resources.arsc` 解析：资源 ID → 类型/名称/配置值 |
+| `src/main/apk/icon.mjs` | 按 Manifest icon 资源 ID 提取真实 PNG → 6 尺寸 Windows ICO |
+| `src/main/shell/brand-icon.mjs` | 生成 apk-relay 品牌图标（蓝圆 + 白箭头） |
+| `src/main/shell/shortcuts.mjs` | 桌面 + 开始菜单 `程序\apk-relay\` 的 `.lnk` 管理 |
+| `src/main/shell/assoc.mjs` | HKCU `.apk` 文件关联注册 / 备份 / 恢复 |
+| `src/main/shell/launcher.mjs` | 启动命令解析与 `ELECTRON_RUN_AS_NODE` 清理 |
+| `src/electron/main.cjs` / `preload.cjs` / `renderer.html` | Electron 启动壳、安全 IPC、拖放 UI |
+
+### E.2 实测记录
+
+| 场景 | 结果 |
+|---|---|
+| `resources.arsc` 解析 | 三个样本的资源路径均被混淆为 `res/o-.png` 等短名；靠 ARSC 准确映射 `mipmap/ic_launcher`，并解出应用真名 F-Droid / NewPipe / VLC |
+| 图标与快捷方式 | 三样本 PNG 目检正确；生成 6 尺寸 ICO（16/32/48/64/128/256，PNG-in-ICO）；桌面 + 开始菜单共 6 个 `.lnk`，指向 Electron 并带各自图标 |
+| `.apk` 文件关联 | HKCU `apk-relay.apk` → `"<electron.exe>" "<main.cjs>" "%1"`，DefaultIcon 为品牌图标；原关联 `ldmnq.apk`（雷电）已备份至 `%LOCALAPPDATA%\apk-relay\assoc-backup.json`，可一键恢复 |
+| Electron 45.8.2 | 无参数启动器窗口正常显示状态、拖放区与关联管理；传 APK 参数自动执行流水线，窗口隐藏让位于 scrcpy；scrcpy 关闭后壳层自动退出（Android 运行时仍常驻） |
+| 端到端 · NewPipe | 16.19 MB，四架构 → `relay`；窗口标题 `NewPipe — apk-relay`；`Renderer: direct3d11` / `d3d11va` / `1280x720` |
+| 端到端 · VLC | 49.08 MB，纯 x86_64 → `relay`；窗口标题 `VLC — apk-relay`；`mCurrentFocus` 为 `org.videolan.vlc.gui.onboarding.OnboardingActivity` |
+
+### E.3 新增的两个 Windows 工程坑
+
+1. **`ELECTRON_RUN_AS_NODE=1` 会被宿主环境继承**：从 WorkBuddy 这类 Electron 宿主内启动 Electron 时，子进程退化为纯 Node 模式，`require('electron')` 解析成 npm 包路径字符串（而非内置 API），报 `app.getPath is not a function`。解法：`launcher.mjs::electronEnv()` 在进程级启动前删除该变量；桌面快捷方式由 Explorer 启动，不受影响。
+2. **Electron ESM 主进程与 ready 前 API**：`.mjs` 入口下 `import { app } from 'electron'` 解析到 npm 包而非内置模块；改为 CJS `main.cjs` 获取内置模块，再以动态 `import()` 复用项目 ESM 模块。另外 `app.getPath('local')` 在 `whenReady` 前调用会抛错，日志路径改为固定 `%LOCALAPPDATA%\apk-relay\last-run.log`（与 `bridge.mjs` 一致）。
+
+### E.4 M2 范围边界
+
+- 窗口尺寸记忆、文件桥、空闲回收、每应用独立 display / 多窗口并行属于 M3
+- M4 分发尚未开始：Electron 二进制与 scrcpy 当前位于 `.tools/`（不入 git），干净机器需先自举依赖
+- 可通过 `node src/main/bridge.mjs --register-assoc | --unregister-assoc | --status` 管理关联，卸载时会自动恢复原 ProgID
 
 
