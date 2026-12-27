@@ -11,7 +11,7 @@ import { launchScrcpy, waitForExit } from './scrcpy/launcher.mjs';
 import { registerShortcut } from './shell/shortcuts.mjs';
 import { windowArgsFor, TITLE_SUFFIX, restoreWindowGeometry, rememberWindows } from './shell/window-memory.mjs';
 import { ensureOverlays, DisplayAllocator } from './display/manager.mjs';
-import { ensureDaemon } from './daemon/reaper.mjs';
+import { ensureDaemon, daemonHealthy, restartDaemon } from './daemon/reaper.mjs';
 
 export { TITLE_SUFFIX };
 
@@ -71,7 +71,11 @@ export async function prepareApk(apkPath, opts = {}) {
   const serial = await host.ensure(runtimeName, { log });
 
   // Background daemon: window memory + file bridge + idle reaper.
-  try { ensureDaemon(); } catch (e) { log(`  [warn] 守护进程未启动: ${e.message}`); }
+  // Restart it if it started while no runtime was online and never saw this serial.
+  try {
+    if (!daemonHealthy(serial)) restartDaemon();
+    else ensureDaemon();
+  } catch (e) { log(`  [warn] 守护进程未启动: ${e.message}`); }
 
   log('\n=== [4/6] 安装 ===');
   const install = adb.install(resolved, serial);

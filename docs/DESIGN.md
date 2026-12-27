@@ -694,6 +694,8 @@ adb shell cmd package compile -m speed -f <package>
 2. **scrcpy `--window-width/height/x/y` 不等于 Win32 物理像素**：参数正确传入 `1098×647 @ (293,378)` 后，实际 `GetWindowRect` 却是 `747×449 @ (188,222)`（SDL 逻辑坐标/首帧缩放差异）。解法：scrcpy 窗口出现后用 Win32 `MoveWindow` 按 `GetWindowRect` 同坐标系精确落位，并在还原后回写 `windows.json` 防止守护的首次采样覆盖记忆。
 3. **PowerShell 写入 JSON 带 UTF-8 BOM + C# 属性名大写**：`ConvertTo-Json` 输出以 `U+FEFF` 开头导致 Node `JSON.parse` 抛错，且属性名为 `Title/X/Y/Width/Height`。解法：写入端用 `New-Object System.Text.UTF8Encoding($false)`，读取端去除 BOM 并归一化为小写字段；所有含中文/破折号的 PowerShell 脚本统一用 `-EncodedCommand`（UTF-16LE base64）传递以规避控制台编码损坏。
 
+> **守护稳定性补充**：隐藏后台守护中每 4 秒 `spawnSync(adb.exe, ['devices','-l'])` 会偶发返回完全空的 stdout/stderr（adb 客户端并发争用），导致误判「无运行时」而停止空闲回收。改为对 5555 / 5557 做本地 TCP 端口探测判定运行时在线，adb 仅用于实际操作；并在 `pipeline.mjs` 中检测守护是否感知当前 serial，不一致时自动重启守护。
+
 ### F.4 M3 范围边界
 
 - 并行上限为 4 个 overlay display（同一 `relay` 运行时）；纯 ARM 应用仍需 `relay-gapps` 单窗口运行，与 `relay` 互斥

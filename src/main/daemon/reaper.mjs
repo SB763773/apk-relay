@@ -7,6 +7,7 @@
 // Usage: node src/main/daemon/reaper.mjs [--start|--stop|--once|--status|--daemon]
 //                                        [--idle-minutes=N] [--bridge=on|off]
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -67,14 +68,31 @@ function stopDaemon() {
 }
 
 let idleSec = 0;
+let ticking = false;
 
-function tick({ quiet = false } = {}) {
+// TCP probe is more reliable than spawning adb.exe every 4s inside a hidden
+// Windows daemon (adb.exe occasionally returns empty stdout under contention).
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const s = net.connect({ host: '127.0.0.1', port });
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; s.destroy(); resolve(v); };
+    s.on('connect', () => finish(true));
+    s.on('error', () => finish(false));
+    s.setTimeout(600, () => finish(false));
+  });
+}
+
+async function tick({ quiet = false } = {}) {
+  if (ticking) return null;
+  ticking = true;
+  try {
   ensureDirs();
   const adb = new Adb(ADB_BIN);
   let serial = null;
-  for (let attempt = 0; attempt < 3 && !serial; attempt++) {
-    const devices = adb.devices().filter((d) => d.state === 'device' && /^emulator-\d+$/.test(d.serial));
-    serial = devices[0]?.serial || null;
+  for (const name of Object.keys(RUNTIMES)) {
+    const port = RUNTIMES[name].adbPort;
+    if (await portOpen(port)) { serial = `emulator-${port}`; break; }
   }
   const allocator = new DisplayAllocator();
 
@@ -105,8 +123,10 @@ function tick({ quiet = false } = {}) {
       if (reaped) {
         if (!quiet) console.log(`[reaper] 空闲 ${settings.idleMinutes} 分钟，已关闭 ${serial} 释放内存`);
         allocator.reset(serial);
+        idleSec = 0;
+      } else {
+        idleSec = threshold - 8; // retry on next tick if adb call failed
       }
-      idleSec = 0;
     }
   } else {
     idleSec = 0;
@@ -132,10 +152,26 @@ function tick({ quiet = false } = {}) {
     console.log(`[reaper] pid=${process.pid} windows=${appWindows.length} idle=${Math.round(idleSec)}s/${settings.idleMinutes}m runtime=${serial || 'none'} saved=${saved.join(',') || '-'}`);
   }
   return info;
+  } finally {
+    ticking = false;
+  }
 }
 
 export function ensureDaemon() {
   return startDaemon();
+}
+
+export function restartDaemon() {
+  stopDaemon();
+  return startDaemon();
+}
+
+// True when the daemon is alive and aware of the active runtime (or just started).
+export function daemonHealthy(serial) {
+  const info = daemonInfo();
+  if (!pidAlive(info.pid) || info.mode !== 'daemon') return false;
+  if (info.runtimeSerial === serial) return true;
+  return Date.now() - Date.parse(info.lastTick || 0) < 15000;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT) {
@@ -149,8 +185,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT) {
       process.exit(0); // an existing daemon is alive
     }
     writeJson(REAPER_FILE, { ...prev, pid: process.pid, mode: 'daemon', startedAt: prev.startedAt || new Date().toISOString() });
-    tick({ quiet: true });
-    setInterval(() => { try { tick({ quiet: true }); } catch (e) { console.error('[reaper]', e.message); } }, TICK_MS);
+    const runTick = () => tick({ quiet: true }).catch((e) => console.error('[reaper]', e.message));
+    runTick();
+    setInterval(runTick, TICK_MS);
   } else {
     console.log('用法: reaper.mjs [--start|--stop|--once|--status|--daemon] [--idle-minutes=N] [--bridge=on|off]');
   }
