@@ -1,30 +1,37 @@
 # APK 中转站 · 设计文档
 
-代号 `apk-relay` ｜ 版本 v0.1 ｜ 2026-12-13 ｜ 状态：设计待评审（实测结论见附录 C / D）
+> **代号** `apk-relay` ｜ **版本** v0.1 ｜ **日期** 2026-12-13 ｜ **状态** M0 / M1 已验证 · M2 待推进
+>
+> **仓库** https://github.com/SB763773/apk-relay ｜ **实测结论** 见 [附录 C](#附录-cm0-实测结果2026-12-13已跑通) 与 [附录 D](#附录-dm1-实测结果2026-12-27已跑通)
 
 ---
 
 ## 目录
 
-**正文**
+**一、正文**
 
 - [1. 一句话定义](#1-一句话定义)
   - [必须承认的物理边界](#必须承认的物理边界)
 - [2. 目标与非目标](#2-目标与非目标)
-  - [目标](#目标) ｜ [非目标（写死，避免范围蔓延）](#非目标写死避免范围蔓延)
+  - [目标](#目标)
+  - [非目标（写死，避免范围蔓延）](#非目标写死避免范围蔓延)
 - [3. 环境基线（实测，2026-12）](#3-环境基线实测2026-12)
-  - [3.1 关键诊断：VT-x 被 VBS 独占](#31-关键诊断vt-x-被-vbs-独占本项目最重要的前置条件) *(已被附录 C.1 推翻)*
+  - [3.1 关键诊断：VT-x 被 VBS 独占](#31-关键诊断vt-x-被-vbs-独占) *(早期判断，已被推翻)*
   - [3.2 家庭版限制](#32-家庭版限制)
 - [4. 技术路线决策](#4-技术路线决策)
   - [4.1 加速层：AEHD 与 WHPX 互斥，二选一](#41-加速层aehd-与-whpx-互斥二选一) *(修正见附录 C.7)*
-  - [4.2 图形栈：gfxstream 而非 virgl](#42-图形栈gfxstream-而非-virgl性能关键)
+  - [4.2 图形栈：gfxstream 而非 virgl](#42-图形栈gfxstream-而非-virgl)
   - [4.3 显示：headless + scrcpy](#43-显示headless-scrcpy不用虚拟显示器)
   - [4.4 壳层：Electron](#44-壳层electron)
 - [5. 架构](#5-架构)
 - [6. 关键流程](#6-关键流程)
-  - [6.1 首次部署](#61-首次部署) ｜ [6.2 安装 APK](#62-安装-apk) ｜ [6.3 启动应用](#63-启动应用) ｜ [6.4 回收](#64-回收)
+  - [6.1 首次部署](#61-首次部署)
+  - [6.2 安装 APK](#62-安装-apk)
+  - [6.3 启动应用](#63-启动应用)
+  - [6.4 回收](#64-回收)
 - [7. 性能模型](#7-性能模型)
-  - [7.1 损耗拆解](#71-损耗拆解) ｜ [7.2 分场景预期（本机，经验量级）](#72-分场景预期本机经验量级)
+  - [7.1 损耗拆解](#71-损耗拆解)
+  - [7.2 分场景预期（本机，经验量级）](#72-分场景预期本机经验量级)
 - [8. 风险登记](#8-风险登记)
 - [9. 里程碑](#9-里程碑)
 - [10. 验收标准](#10-验收标准)
@@ -32,17 +39,29 @@
 - [12. 待决问题](#12-待决问题)
 - [附：为什么不做「真满性能」](#附为什么不做真满性能)
 
-**附录（实测记录）**
+**二、附录（实测记录）**
 
 - [附录 B：真实 APK 解剖（2026-12-13）](#附录-b真实-apk-解剖2026-12-13-实测)
-  - [B.1 三极端横向对比](#b1-三极端横向对比f-droid-清华镜像实拉) ｜ [B.2 转译损耗源于分发策略](#b2-关键发现转译损耗源于分发策略不是技术限制) ｜ [B.3 三条替代路线的裁决](#b3-三条替代路线的裁决)
+  - [B.1 三极端横向对比](#b1-三极端横向对比f-droid-清华镜像实拉)
+  - [B.2 转译损耗源于分发策略](#b2-关键发现转译损耗源于分发策略不是技术限制)
+  - [B.3 三条替代路线的裁决](#b3-三条替代路线的裁决)
 - [附录 C：M0 实测结果（2026-12-13，已跑通）](#附录-cm0-实测结果2026-12-13已跑通)
-  - [C.1 结论](#c1-结论) ｜ [C.2 三个必须记住的坑](#c2-三个必须记住的坑) ｜ [C.3 帧率测法的坑](#c3-帧率测法的坑会直接骗人) ｜ [C.4 已验证可启动的真实 APK](#c4-已验证可启动的真实-apk)
-  - [C.5 arm64 商业应用的崩溃根因与解法](#c5-arm64-商业应用的崩溃根因与解法最关键的一条) ｜ [C.6 镜像选择的硬权衡](#c6-镜像选择的硬权衡决定架构形态) ｜ [C.7 对设计的影响](#c7-对设计的影响需要改的地方) ｜ [C.8 剩余未知](#c8-剩余未知)
+  - [C.1 结论](#c1-结论)
+  - [C.2 三个必须记住的坑](#c2-三个必须记住的坑)
+  - [C.3 帧率测法的坑](#c3-帧率测法的坑会直接骗人)
+  - [C.4 已验证可启动的真实 APK](#c4-已验证可启动的真实-apk)
+  - [C.5 arm64 商业应用的崩溃根因与解法](#c5-arm64-商业应用的崩溃根因与解法)
+  - [C.6 镜像选择的硬权衡](#c6-镜像选择的硬权衡决定架构形态)
+  - [C.7 对设计的影响](#c7-对设计的影响需要改的地方)
+  - [C.8 剩余未知](#c8-剩余未知)
 - [附录 D：M1 实测结果（2026-12-27，已跑通）](#附录-dm1-实测结果2026-12-27已跑通)
-  - [D.1 模块落点](#d1-模块落点零第三方依赖node-22) ｜ [D.2 实测记录](#d2-实测记录) ｜ [D.3 新增的两个 Windows 工程坑](#d3-新增的两个-windows-工程坑) ｜ [D.4 M1 范围边界](#d4-m1-范围边界)
+  - [D.1 模块落点](#d1-模块落点零第三方依赖node-22)
+  - [D.2 实测记录](#d2-实测记录)
+  - [D.3 新增的两个 Windows 工程坑](#d3-新增的两个-windows-工程坑)
+  - [D.4 M1 范围边界](#d4-m1-范围边界)
 
-> 阅读提示：正文 §3.1、§4.1 为早期判断，已被附录 C / C.7 的实测修正，以附录为准。
+> [!IMPORTANT]
+> 正文 §3.1、§4.1 为早期判断，已被附录 C / C.7 的实测修正，阅读时请以附录为准。
 
 ---
 
@@ -90,7 +109,7 @@ APK 不是可执行文件，是「dex 字节码 + 资源 + native so」的容器
 
 ## 3. 环境基线（实测，2026-12）
 
-```
+```text
 厂商型号   MECHREVO JIGUANG Series（机械革命 极光）
 CPU        i7-13700HX  16C / 24T
 GPU        RTX 5060 Laptop 8GB + Intel UHD（单 dGPU 笔记本）
@@ -100,7 +119,10 @@ GPU        RTX 5060 Laptop 8GB + Intel UHD（单 dGPU 笔记本）
 BIOS       N.1.33MRO54（2026-03）
 ```
 
-### 3.1 关键诊断：VT-x 被 VBS 独占（**本项目最重要的前置条件**）
+### 3.1 关键诊断：VT-x 被 VBS 独占
+
+> [!WARNING]
+> **此节结论已被 M0 实测推翻**：`emulator -accel-check` 返回 `WHPX(10.0.26300) is installed and usable`，内存完整性保持开启即可运行，**无需关闭 VBS、无需重启**。下表仅保留作为诊断过程记录，现行结论见 [附录 C.1](#c1-结论)。
 
 | 指标 | 实测值 | 含义 |
 |---|---|---|
@@ -151,14 +173,19 @@ reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorE
 | 兼容性 | 需运行在 qemu2（Android Emulator 分支） | 主线 QEMU 可用 |
 | 家庭版 | ✅ 可用 | 需启用 `HypervisorPlatform` 功能，可行 |
 
-**决策：选 A（AEHD）。** 理由：本项目唯一诉求是性能上限，内存完整性对游戏场景无实际收益；且 AEHD 已被同类项目验证。
+**早期决策：选 A（AEHD）。** 理由：本项目唯一诉求是性能上限，内存完整性对游戏场景无实际收益；且 AEHD 已被同类项目验证。
 
+> [!NOTE]
+> **实测修正（[附录 C.7](#c7-对设计的影响需要改的地方)）**：WHPX 已直接可用，现采用 **WHPX 先行**；AEHD 仅留作后续追极限帧率时的对比项，无需为此关闭内存完整性。
+
+> [!TIP]
 > **M0 起步例外**：首次验证建议先启用 `HypervisorPlatform` 走 **WHPX**（保留内存完整性，不牺牲系统安全），把 gfxstream 与多显示的结论先拿到。M0 通过、且确认要追极限帧率时，再转 AEHD 做对比。两条路互斥，各需一次重启。
 > 启用 WHPX：`dism /online /enable-feature /featurename:HypervisorPlatform /all /norestart`（家庭版可行性待实测，失败则只能走 AEHD）
 
-> 注意：主线 QEMU 不认识 AEHD——AEHD 是 Google 为 qemu2（Android Emulator）写的。因此运行时引擎必须用 **cmdline-tools 里的 `emulator.exe`**，而不是社区版 QEMU。这决定了 §5 的依赖清单。
+> [!IMPORTANT]
+> 主线 QEMU 不认识 AEHD——AEHD 是 Google 为 qemu2（Android Emulator）写的。因此运行时引擎必须用 **cmdline-tools 里的 `emulator.exe`**，而不是社区版 QEMU。这决定了 §5 的依赖清单。
 
-### 4.2 图形栈：gfxstream 而非 virgl（**性能关键**）
+### 4.2 图形栈：gfxstream 而非 virgl
 
 这条比加速层更重要。通用 QEMU 走 `virtio-gpu + virgl`（guest mesa → 宿主 GL），链路长、Vulkan 缺失，3D 基本废掉。
 
@@ -188,7 +215,7 @@ Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest �
 
 ## 5. 架构
 
-```
+```text
 ┌─ Windows 桌面 ────────────────────────────────────────┐
 │                                                        │
 │  apk-relay（Electron 壳）                              │
@@ -218,7 +245,7 @@ Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest �
 
 ### 6.1 首次部署
 
-```
+```text
 检测 VT 状态（§3.1 三项）
  ├ 未释放 → 引导用户关闭内存完整性并重启，流程中止
  ├ AEHD 未装 → 安装（需管理员，一次）
@@ -231,7 +258,7 @@ emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
 
 ### 6.2 安装 APK
 
-```
+```text
 拖入 / 双击 APK
  → 解析 Manifest：包名、ABI 列表、minSdk、targetSdk
  → 若不含 x86_64 且不含 x86：
@@ -244,7 +271,7 @@ emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
 
 ### 6.3 启动应用
 
-```
+```text
 快捷方式启动（传入包名）
  → 运行时未就绪？先拉起（二次启动 <3s）
  → am start -n <pkg>/<launcher activity>
@@ -254,7 +281,7 @@ emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
 
 ### 6.4 回收
 
-```
+```text
 窗口全关闭 → 空闲计时（默认 10 分钟）
  → 超时则 suspend AVD / 关闭 emulator 进程，释放内存
  → 下次启动重新冷启（首次 <15s）
@@ -332,7 +359,7 @@ emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
 
 ## 11. 目录结构
 
-```
+```text
 apk-relay/
 ├─ src/
 │  ├─ main/                 Electron 主进程
@@ -459,11 +486,11 @@ SDK：`D:\android-sdk`（JDK 17 · cmdline-tools · platform-tools 37.0.3 · emu
 
 画面证据：`samples/render-fdroid.png` / `render-newpipe.png` / `render-vlc.png`（状态栏、对话框阴影、圆角、导航栏均正常）。
 
-### C.5 arm64 商业应用的崩溃根因与解法（**最关键的一条**）
+### C.5 arm64 商业应用的崩溃根因与解法
 
 纯 arm64 + 加固的商业 APK 首次启动可能直接硬崩：
 
-```
+```text
 I ndk_translation: Initialized NDK translation (aarch64), version 0.2.3
 W <package>: Unexpected CPU variant for x86: x86_64
              Known variants: atom, sandybridge, ..., kabylake, default
@@ -476,7 +503,7 @@ F libc: Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR)
 
 **解法（20 秒，必须写进安装流程）：**
 
-```
+```text
 adb shell cmd package compile -m speed -f <package>
 ```
 

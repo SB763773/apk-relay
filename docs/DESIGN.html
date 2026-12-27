@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APK 中转站 · 设计文档</title>
+<style>
+:root{
+  --bg:#f6f8fb; --surface:#ffffff; --surface-2:#f1f5f9; --text:#1e293b; --muted:#64748b;
+  --border:#e2e8f0; --accent:#2563eb; --accent-soft:#eff6ff; --code-bg:#0f172a; --code-text:#e2e8f0;
+  --shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px rgba(15,23,42,.05);
+}
+html[data-theme="dark"]{
+  --bg:#0b1220; --surface:#111c2e; --surface-2:#18253a; --text:#e2e8f0; --muted:#94a3b8;
+  --border:#24344d; --accent:#60a5fa; --accent-soft:#172c4a; --code-bg:#070d18; --code-text:#cbd5e1;
+  --shadow:0 1px 2px rgba(0,0,0,.2),0 8px 24px rgba(0,0,0,.25);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  font-size:15px;line-height:1.78;-webkit-font-smoothing:antialiased}
+.toolbar{position:fixed;top:0;left:0;right:0;height:56px;z-index:30;display:flex;align-items:center;
+  justify-content:space-between;padding:0 24px;background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14px;letter-spacing:.01em}
+.dot{width:10px;height:10px;border-radius:3px;background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.actions{display:flex;gap:8px}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;
+  padding:6px 12px;font-size:12px;cursor:pointer;text-decoration:none;transition:.15s}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.layout{display:flex;max-width:1520px;margin:0 auto;padding:56px 24px 80px;gap:28px}
+.sidebar{width:268px;flex:none;position:sticky;top:76px;align-self:flex-start;max-height:calc(100vh - 100px);
+  overflow-y:auto;padding:16px 12px;background:var(--surface);border:1px solid var(--border);
+  border-radius:14px;box-shadow:var(--shadow)}
+.sidebar-title{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
+  padding:4px 10px 12px;border-bottom:1px solid var(--border);margin-bottom:8px}
+.nav-item{display:block;padding:5px 10px;border-radius:7px;color:var(--muted);text-decoration:none;
+  font-size:12.5px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:.12s}
+.nav-item:hover{background:var(--surface-2);color:var(--text)}
+.nav-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav-item.lv2{padding-left:10px;font-weight:600;color:var(--text)}
+.nav-item.lv3{padding-left:24px;font-size:12px}
+.main{flex:1;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:16px;
+  box-shadow:var(--shadow);padding:44px 56px 64px}
+h1,h2,h3,h4{line-height:1.35;color:var(--text);margin:0}
+h1{font-size:30px;letter-spacing:-.02em;margin-bottom:22px}
+h2{font-size:21px;margin:44px 0 16px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+h3{font-size:16.5px;margin:28px 0 10px}
+h4{font-size:14.5px;margin:22px 0 8px}
+.anchor{opacity:0;margin-left:8px;font-size:.7em;color:var(--accent);text-decoration:none;transition:.15s}
+h1:hover .anchor,h2:hover .anchor,h3:hover .anchor,h4:hover .anchor{opacity:1}
+p{margin:10px 0}
+strong{font-weight:650;color:var(--text)}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+hr{border:0;border-top:1px solid var(--border);margin:34px 0}
+code{font-family:"Cascadia Code","JetBrains Mono",Consolas,monospace;font-size:.88em;
+  background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:1px 5px;color:var(--accent)}
+ul,ol{margin:10px 0;padding-left:24px}
+li{margin:4px 0}
+li::marker{color:var(--accent)}
+blockquote{margin:16px 0;padding:12px 18px;border-left:3px solid var(--accent);
+  background:var(--accent-soft);border-radius:0 10px 10px 0;color:var(--text)}
+blockquote p:first-child{margin-top:0}blockquote p:last-child{margin-bottom:0}
+.alert{margin:18px 0;padding:14px 18px;border-radius:10px;border:1px solid var(--border);border-left-width:4px}
+.alert-title{font-size:12px;font-weight:700;letter-spacing:.04em;margin-bottom:6px}
+.alert p{margin:6px 0}.alert p:last-child{margin-bottom:0}
+.alert-note{background:var(--accent-soft);border-left-color:#3b82f6}.alert-note .alert-title{color:#2563eb}
+.alert-tip{background:#ecfdf5;border-left-color:#10b981}.alert-tip .alert-title{color:#059669}
+.alert-important{background:#f5f3ff;border-left-color:#8b5cf6}.alert-important .alert-title{color:#7c3aed}
+.alert-warning{background:#fffbeb;border-left-color:#f59e0b}.alert-warning .alert-title{color:#d97706}
+.alert-caution{background:#fef2f2;border-left-color:#ef4444}.alert-caution .alert-title{color:#dc2626}
+html[data-theme="dark"] .alert-tip{background:#0d2b24}html[data-theme="dark"] .alert-important{background:#231c3d}
+html[data-theme="dark"] .alert-warning{background:#33260e}html[data-theme="dark"] .alert-caution{background:#361918}
+html[data-theme="dark"] .alert-title{filter:brightness(1.35)}
+.table-wrap{overflow-x:auto;margin:16px 0;border:1px solid var(--border);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{background:var(--surface-2);font-weight:650;text-align:left;white-space:nowrap}
+th,td{padding:9px 14px;border-bottom:1px solid var(--border)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:var(--accent-soft)}
+.code-wrap{position:relative;margin:16px 0;border-radius:10px;overflow:hidden;background:var(--code-bg)}
+.code-lang{position:absolute;top:8px;right:12px;font:11px "Cascadia Code",Consolas,monospace;
+  color:#94a3b8;text-transform:uppercase;letter-spacing:.08em}
+pre{margin:0;padding:18px 20px;overflow-x:auto}
+pre code{background:none;border:0;padding:0;color:var(--code-text);font-size:12.8px;line-height:1.65}
+@media(max-width:1020px){.sidebar{display:none}.main{padding:28px 24px}.layout{padding:56px 12px 40px}}
+@media print{.toolbar,.sidebar,.anchor{display:none}.layout{padding:0}.main{border:0;box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <div class="brand"><span class="dot"></span><span>APK 中转站 · 设计文档</span></div>
+  <div class="actions">
+    <a class="btn" href="#目录">目录</a>
+    <a class="btn" href="https://github.com/SB763773/apk-relay/blob/main/docs/DESIGN.md" target="_blank" rel="noopener">GitHub 原文</a>
+    <button class="btn" id="themeBtn" type="button">深色模式</button>
+  </div>
+</div>
+<div class="layout">
+  <nav class="sidebar" aria-label="文档目录">
+    <div class="sidebar-title">文档导航</div>
+    <a class="nav-item lv2" href="#1-一句话定义">1. 一句话定义</a>
+<a class="nav-item lv3" href="#必须承认的物理边界">必须承认的物理边界</a>
+<a class="nav-item lv2" href="#2-目标与非目标">2. 目标与非目标</a>
+<a class="nav-item lv3" href="#目标">目标</a>
+<a class="nav-item lv3" href="#非目标写死避免范围蔓延">非目标（写死，避免范围蔓延）</a>
+<a class="nav-item lv2" href="#3-环境基线实测2026-12">3. 环境基线（实测，2026-12）</a>
+<a class="nav-item lv3" href="#31-关键诊断vt-x-被-vbs-独占">3.1 关键诊断：VT-x 被 VBS 独占</a>
+<a class="nav-item lv3" href="#32-家庭版限制">3.2 家庭版限制</a>
+<a class="nav-item lv2" href="#4-技术路线决策">4. 技术路线决策</a>
+<a class="nav-item lv3" href="#41-加速层aehd-与-whpx-互斥二选一">4.1 加速层：AEHD 与 WHPX 互斥，二选一</a>
+<a class="nav-item lv3" href="#42-图形栈gfxstream-而非-virgl">4.2 图形栈：gfxstream 而非 virgl</a>
+<a class="nav-item lv3" href="#43-显示headless-scrcpy不用虚拟显示器">4.3 显示：headless + scrcpy，不用虚拟显示器</a>
+<a class="nav-item lv3" href="#44-壳层electron">4.4 壳层：Electron</a>
+<a class="nav-item lv2" href="#5-架构">5. 架构</a>
+<a class="nav-item lv2" href="#6-关键流程">6. 关键流程</a>
+<a class="nav-item lv3" href="#61-首次部署">6.1 首次部署</a>
+<a class="nav-item lv3" href="#62-安装-apk">6.2 安装 APK</a>
+<a class="nav-item lv3" href="#63-启动应用">6.3 启动应用</a>
+<a class="nav-item lv3" href="#64-回收">6.4 回收</a>
+<a class="nav-item lv2" href="#7-性能模型">7. 性能模型</a>
+<a class="nav-item lv3" href="#71-损耗拆解">7.1 损耗拆解</a>
+<a class="nav-item lv3" href="#72-分场景预期本机经验量级">7.2 分场景预期（本机，经验量级）</a>
+<a class="nav-item lv2" href="#8-风险登记">8. 风险登记</a>
+<a class="nav-item lv2" href="#9-里程碑">9. 里程碑</a>
+<a class="nav-item lv2" href="#10-验收标准">10. 验收标准</a>
+<a class="nav-item lv2" href="#11-目录结构">11. 目录结构</a>
+<a class="nav-item lv2" href="#12-待决问题">12. 待决问题</a>
+<a class="nav-item lv2" href="#附为什么不做真满性能">附：为什么不做「真满性能」</a>
+<a class="nav-item lv2" href="#附录-b真实-apk-解剖2026-12-13-实测">附录 B：真实 APK 解剖（2026-12-13 实测）</a>
+<a class="nav-item lv3" href="#b1-三极端横向对比f-droid-清华镜像实拉">B.1 三极端横向对比（F-Droid 清华镜像实拉）</a>
+<a class="nav-item lv3" href="#b2-关键发现转译损耗源于分发策略不是技术限制">B.2 关键发现：转译损耗源于分发策略，不是技术限制</a>
+<a class="nav-item lv3" href="#b3-三条替代路线的裁决">B.3 三条替代路线的裁决</a>
+<a class="nav-item lv2" href="#附录-cm0-实测结果2026-12-13已跑通">附录 C：M0 实测结果（2026-12-13，已跑通）</a>
+<a class="nav-item lv3" href="#c1-结论">C.1 结论</a>
+<a class="nav-item lv3" href="#c2-三个必须记住的坑">C.2 三个必须记住的坑</a>
+<a class="nav-item lv3" href="#c3-帧率测法的坑会直接骗人">C.3 帧率测法的坑（会直接骗人）</a>
+<a class="nav-item lv3" href="#c4-已验证可启动的真实-apk">C.4 已验证可启动的真实 APK</a>
+<a class="nav-item lv3" href="#c5-arm64-商业应用的崩溃根因与解法">C.5 arm64 商业应用的崩溃根因与解法</a>
+<a class="nav-item lv3" href="#c6-镜像选择的硬权衡决定架构形态">C.6 镜像选择的硬权衡（决定架构形态）</a>
+<a class="nav-item lv3" href="#c7-对设计的影响需要改的地方">C.7 对设计的影响（需要改的地方）</a>
+<a class="nav-item lv3" href="#c8-剩余未知">C.8 剩余未知</a>
+<a class="nav-item lv2" href="#附录-dm1-实测结果2026-12-27已跑通">附录 D：M1 实测结果（2026-12-27，已跑通）</a>
+<a class="nav-item lv3" href="#d1-模块落点零第三方依赖node-22">D.1 模块落点（零第三方依赖，Node 22）</a>
+<a class="nav-item lv3" href="#d2-实测记录">D.2 实测记录</a>
+<a class="nav-item lv3" href="#d3-新增的两个-windows-工程坑">D.3 新增的两个 Windows 工程坑</a>
+<a class="nav-item lv3" href="#d4-m1-范围边界">D.4 M1 范围边界</a>
+  </nav>
+  <main class="main" id="top"><h1 id="apk-中转站-设计文档">APK 中转站 · 设计文档<a class="anchor" href="#apk-中转站-设计文档" aria-label="锚点">#</a></h1><blockquote><p><strong>代号</strong> <code>apk-relay</code> ｜ <strong>版本</strong> v0.1 ｜ <strong>日期</strong> 2026-12-13 ｜ <strong>状态</strong> M0 / M1 已验证 · M2 待推进</p><p><strong>仓库</strong> <a href="https://github.com/SB763773/apk-relay" target="_blank" rel="noopener">https://github.com/SB763773/apk-relay</a> ｜ <strong>实测结论</strong> 见 <a href="#附录-cm0-实测结果2026-12-13已跑通">附录 C</a> 与 <a href="#附录-dm1-实测结果2026-12-27已跑通">附录 D</a></p></blockquote><hr><h2 id="目录">目录<a class="anchor" href="#目录" aria-label="锚点">#</a></h2><p><strong>一、正文</strong></p><ul><li><a href="#1-一句话定义">1. 一句话定义</a></li></ul><ul><li><a href="#必须承认的物理边界">必须承认的物理边界</a></li></ul><ul><li><a href="#2-目标与非目标">2. 目标与非目标</a></li></ul><ul><li><a href="#目标">目标</a></li><li><a href="#非目标写死避免范围蔓延">非目标（写死，避免范围蔓延）</a></li></ul><ul><li><a href="#3-环境基线实测2026-12">3. 环境基线（实测，2026-12）</a></li></ul><ul><li><a href="#31-关键诊断vt-x-被-vbs-独占">3.1 关键诊断：VT-x 被 VBS 独占</a> <em>(早期判断，已被推翻)</em></li><li><a href="#32-家庭版限制">3.2 家庭版限制</a></li></ul><ul><li><a href="#4-技术路线决策">4. 技术路线决策</a></li></ul><ul><li><a href="#41-加速层aehd-与-whpx-互斥二选一">4.1 加速层：AEHD 与 WHPX 互斥，二选一</a> <em>(修正见附录 C.7)</em></li><li><a href="#42-图形栈gfxstream-而非-virgl">4.2 图形栈：gfxstream 而非 virgl</a></li><li><a href="#43-显示headless-scrcpy不用虚拟显示器">4.3 显示：headless + scrcpy</a></li><li><a href="#44-壳层electron">4.4 壳层：Electron</a></li></ul><ul><li><a href="#5-架构">5. 架构</a></li><li><a href="#6-关键流程">6. 关键流程</a></li></ul><ul><li><a href="#61-首次部署">6.1 首次部署</a></li><li><a href="#62-安装-apk">6.2 安装 APK</a></li><li><a href="#63-启动应用">6.3 启动应用</a></li><li><a href="#64-回收">6.4 回收</a></li></ul><ul><li><a href="#7-性能模型">7. 性能模型</a></li></ul><ul><li><a href="#71-损耗拆解">7.1 损耗拆解</a></li><li><a href="#72-分场景预期本机经验量级">7.2 分场景预期（本机，经验量级）</a></li></ul><ul><li><a href="#8-风险登记">8. 风险登记</a></li><li><a href="#9-里程碑">9. 里程碑</a></li><li><a href="#10-验收标准">10. 验收标准</a></li><li><a href="#11-目录结构">11. 目录结构</a></li><li><a href="#12-待决问题">12. 待决问题</a></li><li><a href="#附为什么不做真满性能">附：为什么不做「真满性能」</a></li></ul><p><strong>二、附录（实测记录）</strong></p><ul><li><a href="#附录-b真实-apk-解剖2026-12-13-实测">附录 B：真实 APK 解剖（2026-12-13）</a></li></ul><ul><li><a href="#b1-三极端横向对比f-droid-清华镜像实拉">B.1 三极端横向对比</a></li><li><a href="#b2-关键发现转译损耗源于分发策略不是技术限制">B.2 转译损耗源于分发策略</a></li><li><a href="#b3-三条替代路线的裁决">B.3 三条替代路线的裁决</a></li></ul><ul><li><a href="#附录-cm0-实测结果2026-12-13已跑通">附录 C：M0 实测结果（2026-12-13，已跑通）</a></li></ul><ul><li><a href="#c1-结论">C.1 结论</a></li><li><a href="#c2-三个必须记住的坑">C.2 三个必须记住的坑</a></li><li><a href="#c3-帧率测法的坑会直接骗人">C.3 帧率测法的坑</a></li><li><a href="#c4-已验证可启动的真实-apk">C.4 已验证可启动的真实 APK</a></li><li><a href="#c5-arm64-商业应用的崩溃根因与解法">C.5 arm64 商业应用的崩溃根因与解法</a></li><li><a href="#c6-镜像选择的硬权衡决定架构形态">C.6 镜像选择的硬权衡</a></li><li><a href="#c7-对设计的影响需要改的地方">C.7 对设计的影响</a></li><li><a href="#c8-剩余未知">C.8 剩余未知</a></li></ul><ul><li><a href="#附录-dm1-实测结果2026-12-27已跑通">附录 D：M1 实测结果（2026-12-27，已跑通）</a></li></ul><ul><li><a href="#d1-模块落点零第三方依赖node-22">D.1 模块落点</a></li><li><a href="#d2-实测记录">D.2 实测记录</a></li><li><a href="#d3-新增的两个-windows-工程坑">D.3 新增的两个 Windows 工程坑</a></li><li><a href="#d4-m1-范围边界">D.4 M1 范围边界</a></li></ul><div class="alert alert-important"><div class="alert-title">重要</div><p>正文 §3.1、§4.1 为早期判断，已被附录 C / C.7 的实测修正，阅读时请以附录为准。</p></div><hr><h2 id="1-一句话定义">1. 一句话定义<a class="anchor" href="#1-一句话定义" aria-label="锚点">#</a></h2><blockquote><p>一个<strong>运行时管理器 + 启动壳</strong>，把 APK 变成 Windows 上可双击运行的原生窗口应用，全程不出现模拟器主界面。</p></blockquote><p>它不是模拟器。模拟器给你一台虚拟手机；这个项目只给你「一个应用窗口」，把 Android 运行时藏进后台。这是它和 BlueStacks / 雷电 / MuMu 在产品形态上的根本区别，也是全部价值主张。</p><h3 id="必须承认的物理边界">必须承认的物理边界<a class="anchor" href="#必须承认的物理边界" aria-label="锚点">#</a></h3><p>APK 不是可执行文件，是「dex 字节码 + 资源 + native so」的容器，必须有 ART 虚拟机和 Android framework 托着。所以：</p><ul><li>✅ 「不装模拟器软件、看不到模拟器界面」——可做到</li><li>❌ 「不经过任何 Android 运行时」——不存在，任何方案都做不到</li></ul><p>本文档后面所有设计，都是在「运行时必然存在」这个前提下，把它藏好、并把性能压到硬件允许的上限。</p><hr><h2 id="2-目标与非目标">2. 目标与非目标<a class="anchor" href="#2-目标与非目标" aria-label="锚点">#</a></h2><h3 id="目标">目标<a class="anchor" href="#目标" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>编号</th><th>目标</th><th>可验证方式</th></tr></thead><tbody><tr><td>G1</td><td>双击 APK → 自动安装 → 独立窗口启动，无模拟器桌面</td><td>手动验收</td></tr>
+<tr><td>G2</td><td>同架构硬件虚拟化直跑，CPU 侧损耗 ≤10%</td><td>基准对比</td></tr>
+<tr><td>G3</td><td>桌面 / 开始菜单快捷方式，图标从 APK 内提取</td><td>截图验收</td></tr>
+<tr><td>G4</td><td>宿主机共享目录与 Android 双向实时同步</td><td>写入互通测试</td></tr>
+<tr><td>G5</td><td>多应用共享同一运行时，二次启动 &lt;3s</td><td>计时</td></tr>
+<tr><td>G6</td><td>窗口尺寸按应用记忆，可拖动缩放全屏</td><td>手动验收</td></tr></tbody></table></div><h3 id="非目标写死避免范围蔓延">非目标（写死，避免范围蔓延）<a class="anchor" href="#非目标写死避免范围蔓延" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>编号</th><th>不做</th><th>原因</th></tr></thead><tbody><tr><td>N1</td><td>不做 ARM 镜像</td><td>x86 宿主跑 ARM 镜像要指令翻译，性能自杀</td></tr>
+<tr><td>N2</td><td>不承诺手游满帧</td><td>GPU 转换损耗是结构性天花板，见 §7</td></tr>
+<tr><td>N3</td><td>不做多开挂机 / 脚本外挂</td><td>反虚拟化检测，封号风险</td></tr>
+<tr><td>N4</td><td>不做云手机 / 串流服务器</td><td>与「用本机性能」的诉求冲突</td></tr>
+<tr><td>N5</td><td>不做应用商店</td><td>不是分发平台</td></tr></tbody></table></div><hr><h2 id="3-环境基线实测2026-12">3. 环境基线（实测，2026-12）<a class="anchor" href="#3-环境基线实测2026-12" aria-label="锚点">#</a></h2><div class="code-wrap"><div class="code-lang">text</div><pre><code>厂商型号   MECHREVO JIGUANG Series（机械革命 极光）
+CPU        i7-13700HX  16C / 24T
+GPU        RTX 5060 Laptop 8GB + Intel UHD（单 dGPU 笔记本）
+内存       15.7 GB
+系统       Windows 10 Home China（EditionID CoreCountrySpecific）
+           build 26300.9974 / 26H2
+BIOS       N.1.33MRO54（2026-03）</code></pre></div><h3 id="31-关键诊断vt-x-被-vbs-独占">3.1 关键诊断：VT-x 被 VBS 独占<a class="anchor" href="#31-关键诊断vt-x-被-vbs-独占" aria-label="锚点">#</a></h3><div class="alert alert-warning"><div class="alert-title">注意 · 已过时</div><p><strong>此节结论已被 M0 实测推翻</strong>：<code>emulator -accel-check</code> 返回 <code>WHPX(10.0.26300) is installed and usable</code>，内存完整性保持开启即可运行，<strong>无需关闭 VBS、无需重启</strong>。下表仅保留作为诊断过程记录，现行结论见 <a href="#c1-结论">附录 C.1</a>。</p></div><div class="table-wrap"><table><thead><tr><th>指标</th><th>实测值</th><th>含义</th></tr></thead><tbody><tr><td><code>HypervisorPresent</code></td><td><code>True</code></td><td>已有 hypervisor 在运行</td></tr>
+<tr><td><code>VBS_Status</code></td><td><code>2</code></td><td>基于虚拟化的安全：已启用且正在运行</td></tr>
+<tr><td><code>HVCI_Enabled</code></td><td><code>1</code></td><td>内存完整性开启，正在占用 VT</td></tr>
+<tr><td><code>VTfirmwareEnabled</code></td><td><code>False</code></td><td><strong>假象</strong></td></tr>
+<tr><td><code>VMMonitorModeExtensions</code></td><td><code>False</code></td><td><strong>假象</strong></td></tr>
+<tr><td><code>SLAT</code></td><td><code>False</code></td><td><strong>假象</strong></td></tr></tbody></table></div><p><strong>结论</strong>：VT-x 在 BIOS 中本来就是开启的（否则 hypervisor 起不来）。三个 <code>False</code> 是 Hyper-V hypervisor 接管 VT 后 Windows 撤走分配的必然结果。</p><p><strong>因此</strong>：不需要进 BIOS。需要做的是把 VT 从 VBS 手里释放出来：</p><div class="code-wrap"><div class="code-lang">powershell</div><pre><code># 管理员 PowerShell
+bcdedit /set hypervisorlaunchtype off
+reg add &quot;HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity&quot; /v Enabled /t REG_DWORD /d 0 /f
+# 或：Windows 安全中心 → 设备安全性 → 内核隔离详细信息 → 内存完整性 → 关闭</code></pre></div><p>重启后应有 <code>HypervisorPresent=False</code>、<code>VBS_Status=0</code>、<code>VTfirmwareEnabled=True</code>。</p><p><strong>副作用</strong>：WSL2 / Docker Desktop / Windows 沙盒失效（本机均未安装，无影响）；内存完整性防护消失（安全边际降低，需用户知晓并确认）。</p><h3 id="32-家庭版限制">3.2 家庭版限制<a class="anchor" href="#32-家庭版限制" aria-label="锚点">#</a></h3><p><code>Microsoft-Hyper-V-All</code> 本机<strong>不存在</strong>（不是关闭，是家庭版无此组件）。因此：</p><ul><li>走不了 Hyper-V 的 GPU-PV（GPU 半虚拟化）</li><li>走不了 Linux 宿主 + VFIO 直通（单 dGPU 笔记本，直通后宿主只剩核显，其他项目全废）</li></ul><p><strong>这两条是「手游满性能」的唯一出路，本机都堵死。</strong></p><hr><h2 id="4-技术路线决策">4. 技术路线决策<a class="anchor" href="#4-技术路线决策" aria-label="锚点">#</a></h2><h3 id="41-加速层aehd-与-whpx-互斥二选一">4.1 加速层：AEHD 与 WHPX 互斥，二选一<a class="anchor" href="#41-加速层aehd-与-whpx-互斥二选一" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th></th><th>路线 A：AEHD</th><th>路线 B：WHPX</th></tr></thead><tbody><tr><td>全称</td><td>Android Emulator Hypervisor Driver</td><td>Windows Hypervisor Platform</td></tr>
+<tr><td>前提</td><td><strong>关闭</strong> VBS / hypervisor（§3.1）</td><td><strong>保留</strong> hypervisor 运行</td></tr>
+<tr><td>加速方式</td><td>直接拿 VT-x，独占</td><td>通过 Hyper-V API 间接</td></tr>
+<tr><td>性能</td><td>最高</td><td>略低 5–15%</td></tr>
+<tr><td>安全</td><td>失去内存完整性</td><td>保留内存完整性</td></tr>
+<tr><td>兼容性</td><td>需运行在 qemu2（Android Emulator 分支）</td><td>主线 QEMU 可用</td></tr>
+<tr><td>家庭版</td><td>✅ 可用</td><td>需启用 <code>HypervisorPlatform</code> 功能，可行</td></tr></tbody></table></div><p><strong>早期决策：选 A（AEHD）。</strong> 理由：本项目唯一诉求是性能上限，内存完整性对游戏场景无实际收益；且 AEHD 已被同类项目验证。</p><div class="alert alert-note"><div class="alert-title">说明</div><p><strong>实测修正（<a href="#c7-对设计的影响需要改的地方">附录 C.7</a>）</strong>：WHPX 已直接可用，现采用 <strong>WHPX 先行</strong>；AEHD 仅留作后续追极限帧率时的对比项，无需为此关闭内存完整性。</p></div><div class="alert alert-tip"><div class="alert-title">提示</div><p><strong>M0 起步例外</strong>：首次验证建议先启用 <code>HypervisorPlatform</code> 走 <strong>WHPX</strong>（保留内存完整性，不牺牲系统安全），把 gfxstream 与多显示的结论先拿到。M0 通过、且确认要追极限帧率时，再转 AEHD 做对比。两条路互斥，各需一次重启。
+启用 WHPX：<code>dism /online /enable-feature /featurename:HypervisorPlatform /all /norestart</code>（家庭版可行性待实测，失败则只能走 AEHD）</p></div><div class="alert alert-important"><div class="alert-title">重要</div><p>主线 QEMU 不认识 AEHD——AEHD 是 Google 为 qemu2（Android Emulator）写的。因此运行时引擎必须用 <strong>cmdline-tools 里的 <code>emulator.exe</code></strong>，而不是社区版 QEMU。这决定了 §5 的依赖清单。</p></div><h3 id="42-图形栈gfxstream-而非-virgl">4.2 图形栈：gfxstream 而非 virgl<a class="anchor" href="#42-图形栈gfxstream-而非-virgl" aria-label="锚点">#</a></h3><p>这条比加速层更重要。通用 QEMU 走 <code>virtio-gpu + virgl</code>（guest mesa → 宿主 GL），链路长、Vulkan 缺失，3D 基本废掉。</p><p>Android Emulator 用的是 <strong>gfxstream</strong>（原 goldfish-opengl），把 guest 的 GLES/Vulkan 调用通过共享内存<strong>直接转发到宿主 D3D/ANGLE</strong>，中间没有指令翻译层。这是它能跑 3D 游戏而通用 QEMU 不能的根本原因。</p><div class="table-wrap"><table><thead><tr><th>图形后端</th><th>3D 可用性</th></tr></thead><tbody><tr><td><code>-gpu host</code>（gfxstream → D3D11/ANGLE）</td><td>✅ 主选，走 RTX 5060</td></tr>
+<tr><td><code>-gpu swiftshader_indirect</code></td><td>软件渲染，兜底，仅 2D 可用</td></tr>
+<tr><td><code>-gpu guest</code>（virgl）</td><td>❌ 不采用</td></tr></tbody></table></div><h3 id="43-显示headless-scrcpy不用虚拟显示器">4.3 显示：headless + scrcpy，不用虚拟显示器<a class="anchor" href="#43-显示headless-scrcpy不用虚拟显示器" aria-label="锚点">#</a></h3><p>运行时以 <code>-no-window</code> 启动，Android 内部照常渲染；壳层通过 scrcpy 协议（MediaCodec H.264 → adb 通道 → 宿主硬解）把画面拉进自绘窗口。</p><p>好处：与 QEMU 图形栈解耦、支持多应用并行窗口、可任意裁剪/缩放、不产生可见的「虚拟手机屏幕」。</p><h3 id="44-壳层electron">4.4 壳层：Electron<a class="anchor" href="#44-壳层electron" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>候选</th><th>决策</th><th>理由</th></tr></thead><tbody><tr><td><strong>Electron</strong></td><td>✅ 采用</td><td>生态成熟；ApkStart 同构可参考；本机已有 node 22.23.4；<code>node:child_process</code> 管 QEMU/adb 顺手</td></tr>
+<tr><td>Tauri</td><td>❌</td><td>体积最优（3MB vs 100MB+），但需 Rust 工具链，本机未装，成本超收益</td></tr>
+<tr><td>PySide6</td><td>❌</td><td>会引入 Python 运行时双栈，打包复杂</td></tr></tbody></table></div><hr><h2 id="5-架构">5. 架构<a class="anchor" href="#5-架构" aria-label="锚点">#</a></h2><div class="code-wrap"><div class="code-lang">text</div><pre><code>┌─ Windows 桌面 ────────────────────────────────────────┐
+│                                                        │
+│  apk-relay（Electron 壳）                              │
+│   ├─ provisioner   依赖下载 / 校验 / 版本管理            │
+│   ├─ runtime-host  emulator 生命周期、AVD 创建           │
+│   ├─ apk-inspector AndroidManifest(binary XML) 解析      │
+│   │                ├ 包名 / 版本 / minSdk               │
+│   │                ├ 架构列表（x86_64 / arm64-v8a）      │
+│   │                └ 图标资源提取 → 多尺寸 PNG/ICO      │
+│   ├─ session-mgr   adb install / am start / 进程映射     │
+│   ├─ display       每应用一个窗口，内嵌 scrcpy 视频流    │
+│   ├─ shell-bridge  快捷方式、APK 文件关联、开始菜单      │
+│   └─ file-bridge   共享目录双向同步（按需 polling）      │
+│                    │                                    │
+└────────────────────┼────────────────────────────────────┘
+                     │ adb (tcp 5555 / localhost)
+┌────────────────────▼────────────────────────────────────┐
+│  Android x86_64 guest  (emulator -no-window + AEHD)     │
+│   SurfaceFlinger ─ gfxstream ──► 宿主 D3D11 / RTX 5060  │
+│   MediaCodec(avc) ──► adb 通道 ──► 壳层硬解 → 窗口      │
+└──────────────────────────────────────────────────────────┘</code></pre></div><hr><h2 id="6-关键流程">6. 关键流程<a class="anchor" href="#6-关键流程" aria-label="锚点">#</a></h2><h3 id="61-首次部署">6.1 首次部署<a class="anchor" href="#61-首次部署" aria-label="锚点">#</a></h3><div class="code-wrap"><div class="code-lang">text</div><pre><code>检测 VT 状态（§3.1 三项）
+ ├ 未释放 → 引导用户关闭内存完整性并重启，流程中止
+ ├ AEHD 未装 → 安装（需管理员，一次）
+ └ 镜像缺失 → 下载 system-image x86_64（约 1.2GB，断点续传 + SHA256 校验）
+avdmanager create avd --name relay --package &quot;system-images;android-14;default;x86_64&quot; --device pixel_6
+emulator -avd relay -no-window -no-audio -no-snapshot -gpu host -accel on
+轮询 adb wait-for-device → getprop sys.boot_completed == 1
+标记 runtime-ready，常驻后台</code></pre></div><h3 id="62-安装-apk">6.2 安装 APK<a class="anchor" href="#62-安装-apk" aria-label="锚点">#</a></h3><div class="code-wrap"><div class="code-lang">text</div><pre><code>拖入 / 双击 APK
+ → 解析 Manifest：包名、ABI 列表、minSdk、targetSdk
+ → 若不含 x86_64 且不含 x86：
+     提示「纯 ARM 应用，需 ndk_translation 转译，性能与稳定性不保证」
+     （可选：自动注入 libndk_translation）
+ → adb install -r -g
+ → 提取图标 → 生成桌面 + 开始菜单快捷方式（程序\apk-relay\）
+ → 注册 .apk 文件关联</code></pre></div><h3 id="63-启动应用">6.3 启动应用<a class="anchor" href="#63-启动应用" aria-label="锚点">#</a></h3><div class="code-wrap"><div class="code-lang">text</div><pre><code>快捷方式启动（传入包名）
+ → 运行时未就绪？先拉起（二次启动 &lt;3s）
+ → am start -n &lt;pkg&gt;/&lt;launcher activity&gt;
+ → scrcpy --serial localhost:5555 --window-title=&lt;应用名&gt; --max-size=1280
+ → 窗口按包名读取记忆尺寸，还原上次位置</code></pre></div><h3 id="64-回收">6.4 回收<a class="anchor" href="#64-回收" aria-label="锚点">#</a></h3><div class="code-wrap"><div class="code-lang">text</div><pre><code>窗口全关闭 → 空闲计时（默认 10 分钟）
+ → 超时则 suspend AVD / 关闭 emulator 进程，释放内存
+ → 下次启动重新冷启（首次 &lt;15s）</code></pre></div><hr><h2 id="7-性能模型">7. 性能模型<a class="anchor" href="#7-性能模型" aria-label="锚点">#</a></h2><h3 id="71-损耗拆解">7.1 损耗拆解<a class="anchor" href="#71-损耗拆解" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>环节</th><th>损耗</th><th>能否消除</th></tr></thead><tbody><tr><td>软件渲染（VT 未释放）</td><td>帧率崩到 10% 以下</td><td>✅ §3.1 释放 VT 即消除</td></tr>
+<tr><td>ARM so → x86 指令翻译</td><td>20–60%</td><td>⚠️ 用 x86_64 镜像可避免绝大多数；纯 ARM 应用仍需 <code>libndk_translation</code>，无法消除</td></tr>
+<tr><td>图形栈转换（gfxstream → D3D11）</td><td>15–30%</td><td>⚠️ 结构性，业界最优也只能压到这里</td></tr>
+<tr><td>同架构硬件虚拟化（AEHD）</td><td>5–10%</td><td>必要成本</td></tr>
+<tr><td>H.264 编解码（scrcpy）</td><td>延迟 15–40ms</td><td>可调 <code>--max-size</code> / 码率权衡</td></tr></tbody></table></div><h3 id="72-分场景预期本机经验量级">7.2 分场景预期（本机，经验量级）<a class="anchor" href="#72-分场景预期本机经验量级" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>场景</th><th>预期可用度</th><th>说明</th></tr></thead><tbody><tr><td>聊天 / 阅读 / 网盘 / 办公</td><td><strong>90–95%</strong></td><td>几乎无感，这是本项目的主战场</td></tr>
+<tr><td>短视频 / 信息流</td><td><strong>85–90%</strong></td><td>视频解码走宿主硬解，流畅</td></tr>
+<tr><td>2D 游戏 / 卡牌</td><td><strong>75–85%</strong></td><td>gfxstream 足够</td></tr>
+<tr><td>3D 手游（绝区零 / 三角洲类）</td><td><strong>50–75%</strong>，且<strong>兼容性风险高</strong></td><td>需实测；反外挂检测可能直接拦截</td></tr></tbody></table></div><blockquote><p>与商业模拟器的差距主要在图形栈工程积累（MuMu 打磨五年）。自建方案的合理目标是「够用 + 干净」，不是「跑赢 MuMu」。</p></blockquote><hr><h2 id="8-风险登记">8. 风险登记<a class="anchor" href="#8-风险登记" aria-label="锚点">#</a></h2><div class="table-wrap"><table><thead><tr><th>ID</th><th>风险</th><th>概率</th><th>影响</th><th>对策</th></tr></thead><tbody><tr><td>R1</td><td>VT 被 VBS 独占，AEHD 装不上</td><td><strong>已发生</strong></td><td>阻塞</td><td>§3.1 释放流程，首次启动强制检测</td></tr>
+<tr><td>R2</td><td>AEHD 与 Hyper-V 互斥，用户同时开 WSL2/Docker 会冲突</td><td>高</td><td>中</td><td>启动时检测 <code>HypervisorPresent</code>，冲突则明确报错</td></tr>
+<tr><td>R3</td><td>纯 ARM APK 需转译，兼容性差</td><td>高</td><td>中</td><td>安装前解析 ABI 并给出明确预警，不静默失败</td></tr>
+<tr><td>R4</td><td>手游反虚拟化检测 → 封号</td><td>中</td><td><strong>高</strong></td><td>文档明示；对带反外挂的游戏不承诺可用</td></tr>
+<tr><td>R5</td><td>家庭版无 Hyper-V，GPU-PV/直通路线不可用</td><td>已确认</td><td>高</td><td>已放弃该路线，见 §3.2</td></tr>
+<tr><td>R6</td><td>15.7GB 内存，运行时分配过大会挤爆宿主</td><td>中</td><td>中</td><td>默认 4GB，可调 2–8GB；空闲回收</td></tr>
+<tr><td>R7</td><td>gfxstream 在 RTX 50 系驱动上表现未知</td><td>中</td><td>高</td><td>M0 阶段先做单点验证，不通过则降级 swiftshader</td></tr>
+<tr><td>R8</td><td>系统镜像分发体积大（1.2GB+）且含 Google 组件合规问题</td><td>中</td><td>中</td><td>用 AOSP default 镜像，首次运行按需下载而非内置</td></tr></tbody></table></div><hr><h2 id="9-里程碑">9. 里程碑<a class="anchor" href="#9-里程碑" aria-label="锚点">#</a></h2><div class="table-wrap"><table><thead><tr><th>阶段</th><th>交付</th><th>出口条件</th></tr></thead><tbody><tr><td><strong>M0 底座验证</strong></td><td>VT 释放 + AEHD + emulator 手动启动 Android</td><td><code>adb devices</code> 能连上，<code>gfxstream</code> 正常出画面，3D 场景帧率实测有数字</td></tr>
+<tr><td><strong>M1 最小可用</strong></td><td>命令行装 APK + scrcpy 独立窗口</td><td>一条命令从 APK 到可交互窗口</td></tr>
+<tr><td><strong>M2 壳层</strong></td><td>Electron 壳 + 快捷方式 + 图标 + 文件关联</td><td>双击 APK 全流程无手工介入</td></tr>
+<tr><td><strong>M3 体验</strong></td><td>窗口记忆 + 文件桥 + 空闲回收 + 多应用并行</td><td>G1–G6 全达标</td></tr>
+<tr><td><strong>M4 分发</strong></td><td>安装器（含依赖自举）</td><td>干净机器一键装完</td></tr></tbody></table></div><p><strong>M0 是决策点</strong>：若 gfxstream 在 RTX 5060 上跑不出可用帧率，整个方案的性能预期要下调，需回头重新评估是否值得继续（届时备用方案见 §12）。</p><hr><h2 id="10-验收标准">10. 验收标准<a class="anchor" href="#10-验收标准" aria-label="锚点">#</a></h2><div class="table-wrap"><table><thead><tr><th>指标</th><th>阈值</th></tr></thead><tbody><tr><td>冷启动到可交互（已部署）</td><td>&lt; 15s</td></tr>
+<tr><td>二次启动（运行时常驻）</td><td>&lt; 3s</td></tr>
+<tr><td>安装 50MB APK</td><td>&lt; 10s</td></tr>
+<tr><td>2D 应用窗口帧率</td><td>≥ 55fps</td></tr>
+<tr><td>运行时内存占用（4GB 配置）</td><td>&lt; 6GB</td></tr>
+<tr><td>宿主空闲回收触发</td><td>10 分钟无窗口</td></tr>
+<tr><td>安装成功率（含 x86_64 ABI 的 APK）</td><td>≥ 95%</td></tr></tbody></table></div><hr><h2 id="11-目录结构">11. 目录结构<a class="anchor" href="#11-目录结构" aria-label="锚点">#</a></h2><div class="code-wrap"><div class="code-lang">text</div><pre><code>apk-relay/
+├─ src/
+│  ├─ main/                 Electron 主进程
+│  │  ├─ provisioner/       依赖下载、校验、版本锁
+│  │  ├─ runtime/           emulator 启停、AVD 管理、健康检查
+│  │  ├─ adb/               adb 封装（install / am start / forward）
+│  │  ├─ scrcpy/            投屏客户端与窗口宿主
+│  │  ├─ apk/               binary XML 解析、图标提取、ABI 判定
+│  │  └─ shell/             快捷方式、注册表文件关联
+│  ├─ renderer/             窗口 UI、首次引导、设置页
+│  └─ shared/               类型、IPC 契约
+├─ assets/
+│  └─ manifest.json         镜像与工具版本清单 + 校验和
+├─ docs/
+│  ├─ DESIGN.md             本文档
+│  └─ M0-VERIFY.md          M0 实测记录（帧率、兼容性矩阵）
+└─ vendor/                  可选内置工具（adb / scrcpy 二进制）</code></pre></div><hr><h2 id="12-待决问题">12. 待决问题<a class="anchor" href="#12-待决问题" aria-label="锚点">#</a></h2><ol><li><strong>M0 先验</strong>：gfxstream 在 RTX 5060 + 最新驱动下的真实帧率——这是 Go/No-Go 的唯一硬指标，必须先测。</li><li>系统镜像版本：Android 14 还是 15？15 对 gfxstream 支持更好但镜像更大。</li><li>是否内置 <code>libndk_translation</code>：内置则开箱即用但增加体积与合规负担。</li><li>scrcpy 窗口是嵌入自绘容器还是直接用 scrcpy 原生窗口：前者可控性强，后者实现快。</li><li>纯 ARM 应用的处理策略：硬性拒绝、警告放行、还是自动注入转译层。</li><li>备用方案：若 gfxstream 不达标，是否退化为「不追求 3D、只做 2D 应用」的窄定位产品。</li></ol><hr><h2 id="附为什么不做真满性能">附：为什么不做「真满性能」<a class="anchor" href="#附为什么不做真满性能" aria-label="锚点">#</a></h2><p>本机唯一能跑满 GPU 的两条路都已确认堵死：</p><ul><li>Hyper-V GPU-PV → 家庭版无此组件</li><li>Linux 宿主 + VFIO 直通 → 单 dGPU 笔记本，宿主失去 GPU，其他项目（时光知学、3D 生成）全废</li></ul><p>所以本项目的性能上限就是「gfxstream 转发」这一档，任何宣称能更高的方案在本机都是伪命题。设计目标据此设定，不画不存在的饼。</p><hr><h2 id="附录-b真实-apk-解剖2026-12-13-实测">附录 B：真实 APK 解剖（2026-12-13 实测）<a class="anchor" href="#附录-b真实-apk-解剖2026-12-13-实测" aria-label="锚点">#</a></h2><h3 id="b1-三极端横向对比f-droid-清华镜像实拉">B.1 三极端横向对比（F-Droid 清华镜像实拉）<a class="anchor" href="#b1-三极端横向对比f-droid-清华镜像实拉" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>样本</th><th>体积</th><th>ABI 分布</th><th>native 规模</th><th>dex</th><th>判定</th></tr></thead><tbody><tr><td>F-Droid 客户端 2.0.3</td><td>12.2 MB</td><td>x86_64 / x86 / arm64-v8a / v7a，各 1 个</td><td>0.01 MB（<code>androidx.graphics.path</code>）</td><td>3 / 19.6 MB</td><td>✅ 原生直跑</td></tr>
+<tr><td>NewPipe 0.29.3</td><td>16.2 MB</td><td>四架构，各 2 个</td><td>1.2 MB（<code>libsqliteJni</code>）</td><td>3 / 11.9 MB</td><td>✅ 原生直跑</td></tr>
+<tr><td>VLC 3.7.2</td><td>49.1 MB</td><td><strong>仅 x86_64</strong>，4 个</td><td>58.3 MB 未压缩，<code>libvlc.so</code> 单文件 51.9 MB</td><td>6 / 38.6 MB</td><td>✅ 原生直跑</td></tr></tbody></table></div><h3 id="b2-关键发现转译损耗源于分发策略不是技术限制">B.2 关键发现：转译损耗源于分发策略，不是技术限制<a class="anchor" href="#b2-关键发现转译损耗源于分发策略不是技术限制" aria-label="锚点">#</a></h3><p>F-Droid 生态<strong>按 ABI 分包</strong>：同一个应用同时产出 x86_64 / x86 / arm64-v8a / armeabi-v7a 四个 APK。拿到的 VLC 就是纯 x86_64 包——<code>libvlc.so</code> 那 51.9 MB 的 native 代码是原生 x86 指令，<strong>零转译</strong>。</p><p>反观多数商业闭源应用：只发 arm64-v8a，x86 宿主只能靠 <code>libndk_translation</code> 硬翻，20–60% 损耗。</p><p><strong>结论：能否满性能，取决于发布方是否提供 x86_64 变体，不取决于虚拟化技术本身。</strong></p><p>这对产品有一个直接要求——安装时必须解析 ABI 并按三档告知：</p><div class="table-wrap"><table><thead><tr><th>ABI 情况</th><th>提示</th><th>预期性能</th></tr></thead><tbody><tr><td>含 x86_64</td><td>「原生运行」</td><td>90–95%</td></tr>
+<tr><td>含 x86（仅 32 位）</td><td>「32 位原生运行」</td><td>80–90%</td></tr>
+<tr><td>仅 arm64 / v7a</td><td>「需转译，性能与稳定性不保证」</td><td>40–70%</td></tr></tbody></table></div><h3 id="b3-三条替代路线的裁决">B.3 三条替代路线的裁决<a class="anchor" href="#b3-三条替代路线的裁决" aria-label="锚点">#</a></h3><p>「Java 重、native 轻、2D」的合规应用是本项目目标场景——GPU 需求低，WHPX + gfxstream 足够覆盖，<strong>不需要云算力、不需要多机协同、不需要自研多架构兼容层</strong>。据此评估的三条替代路线均不适用：</p><div class="table-wrap"><table><thead><tr><th>替代思路</th><th>判定</th><th>理由</th></tr></thead><tbody><tr><td>自研多语言/多架构解析兼容层</td><td>❌ 剔除</td><td>跨架构问题真实，但解法是现成的 <code>libndk_translation</code>；且 IL2CPP 类机器码无法「读取」成可移植形式</td></tr>
+<tr><td>多机分布式拼算力</td><td>❌ 剔除</td><td>GPU 上下文不可切分、不可跨网传输</td></tr>
+<tr><td>一处渲染 + 多端观看</td><td>🟡 可选扩展</td><td>对 2D 应用带宽要求低、延迟不敏感，与「一 APK 一窗口」兼容</td></tr>
+<tr><td>云端算力兜底</td><td>🟡 受限</td><td>技术适配，但国内云需年满 16 实名（本机受限）；海外需信用卡</td></tr></tbody></table></div><hr><h2 id="附录-cm0-实测结果2026-12-13已跑通">附录 C：M0 实测结果（2026-12-13，已跑通）<a class="anchor" href="#附录-cm0-实测结果2026-12-13已跑通" aria-label="锚点">#</a></h2><p>环境：Windows 10 Home China build 26300 / i7-13700HX / RTX 5060 Laptop / 15.7 GB
+SDK：<code>D:\android-sdk</code>（JDK 17 · cmdline-tools · platform-tools 37.0.3 · emulator 37.3.10）
+启动命令：
+<code>emulator -avd relay -no-window -no-audio -no-snapshot -no-boot-anim -gpu host -accel on</code></p><h3 id="c1-结论">C.1 结论<a class="anchor" href="#c1-结论" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>项</th><th>结果</th><th>证据</th></tr></thead><tbody><tr><td>WHPX 硬件加速</td><td>✅ <strong>可用，无需任何系统改动</strong></td><td><code>emulator -accel-check</code> → <code>WHPX(10.0.26300) is installed and usable.</code></td></tr>
+<tr><td>GPU 转发到宿主</td><td>✅</td><td><code>GLES: Android Emulator OpenGL ES Translator (NVIDIA GeForce RTX 5060 Laptop GPU/PCIe/SSE2), OpenGL ES 3.1 (4.5.0 NVIDIA 621.01)</code></td></tr>
+<tr><td>图形后端</td><td>✅ gfxstream</td><td>emulator 日志 <code>Graphics backend: gfxstream</code></td></tr>
+<tr><td>多 display</td><td>✅ <strong>需 root</strong></td><td><code>overlay_display_devices</code> 造出 <code>Overlay #1</code>；<code>adb root</code> 后 <code>am start --display 1</code> 成功</td></tr>
+<tr><td>2D 帧率</td><td>45.9 fps 均值 · p50 17 ms · jank 4.38%</td><td>monkey 注入 600 事件，685 帧 / 14.93 s</td></tr>
+<tr><td>启动耗时</td><td>约 120–150 s（首次冷启，无快照）</td><td>后续可用快照压到 20 s 内</td></tr></tbody></table></div><p><strong>关键翻案</strong>：<code>Win32_OptionalFeature Name='HypervisorPlatform'</code> 报 <code>InstallState=2</code>（未启用）是<strong>误报</strong>。判据必须以 <code>emulator -accel-check</code> 为准。因此 §3.1 那条「必须释放 VT / 重启」的前置<strong>不成立</strong>——内存完整性保持开启即可跑。</p><h3 id="c2-三个必须记住的坑">C.2 三个必须记住的坑<a class="anchor" href="#c2-三个必须记住的坑" aria-label="锚点">#</a></h3><ol><li><strong>AOSP <code>default</code> 镜像没有 ARM 转译</strong>（<code>ro.dalvik.vm.native.bridge = 0</code>，无 <code>libndk_translation.so</code>）。纯 arm64 APK 直接 <code>INSTALL_FAILED_NO_MATCHING_ABIS</code>。<strong>必须用 <code>system-images;android-34;google_apis_playstore;x86_64</code></strong>——Play 镜像内置转译层。这条推翻了 §5 原先的 <code>default</code> 选择。</li><li><strong><code>-port 5555</code> 会让设备串号变成 <code>emulator-5555</code></strong>，不是 <code>emulator-5554</code>。串号必须从 <code>adb devices</code> 动态发现，硬编码会误判成「启动失败」。</li><li><strong>向指定 display 启动 Activity 需要 root</strong>：shell uid 2000 会触发 <code>SecurityException: launchDisplayId=1</code>。<code>adb root</code>（userdebug 镜像可用）后正常。这意味着运行时必须持有 root，产品要接受这个前提。</li></ol><h3 id="c3-帧率测法的坑会直接骗人">C.3 帧率测法的坑（会直接骗人）<a class="anchor" href="#c3-帧率测法的坑会直接骗人" aria-label="锚点">#</a></h3><p><code>adb shell input swipe</code> 逐条调用，每条 adb 进程开销 200–400 ms，8 秒只能滚几次；Settings 界面静止时本就不重绘 → 测出 <strong>4.1 fps</strong> 的假数字，而同期 p50 只有 18 ms（≈55 fps 的单帧耗时）。</p><p>正确做法：把循环放进设备内（<code>i=0; while [ $i -lt N ]; do input ...; done</code>）或直接用 <code>monkey</code>，一次 adb 调用产生连续帧。改法之后数字从 4.1 变成 45.9。</p><blockquote><p>教训：凡是用 adb 逐条驱动 UI 的基准，测出来的都是 adb 的开销，不是设备性能。</p></blockquote><h3 id="c4-已验证可启动的真实-apk">C.4 已验证可启动的真实 APK<a class="anchor" href="#c4-已验证可启动的真实-apk" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>APK</th><th>ABI</th><th>安装</th><th>启动</th><th>前台 Activity</th></tr></thead><tbody><tr><td>F-Droid 2.0.3</td><td>四架构含 x86_64</td><td>✅</td><td>✅</td><td><code>org.fdroid.IconActivity</code></td></tr>
+<tr><td>NewPipe 0.29.3</td><td>四架构含 x86_64</td><td>✅</td><td>✅</td><td><code>org.schabi.newpipe.MainActivity</code></td></tr>
+<tr><td>VLC 3.7.2</td><td>仅 x86_64</td><td>✅ 2.6 s / 49 MB</td><td>✅</td><td><code>org.videolan.vlc.gui.onboarding.OnboardingActivity</code></td></tr></tbody></table></div><p>画面证据：<code>samples/render-fdroid.png</code> / <code>render-newpipe.png</code> / <code>render-vlc.png</code>（状态栏、对话框阴影、圆角、导航栏均正常）。</p><h3 id="c5-arm64-商业应用的崩溃根因与解法">C.5 arm64 商业应用的崩溃根因与解法<a class="anchor" href="#c5-arm64-商业应用的崩溃根因与解法" aria-label="锚点">#</a></h3><p>纯 arm64 + 加固的商业 APK 首次启动可能直接硬崩：</p><div class="code-wrap"><div class="code-lang">text</div><pre><code>I ndk_translation: Initialized NDK translation (aarch64), version 0.2.3
+W &lt;package&gt;: Unexpected CPU variant for x86: x86_64
+             Known variants: atom, sandybridge, ..., kabylake, default
+F libc: Fatal signal 11 (SIGSEGV), code 2 (SEGV_ACCERR)
+#00 libart.so (ExecuteNterpImpl+0)
+#01 boot-framework.oat (Choreographer$FrameDisplayEventReceiver.onVsync+741)</code></pre></div><p><strong>根因不是设备指纹检测，是编译路径断了。</strong> 因为 APK 只带 arm64 库，<code>dex2oat</code> 无法生成 x86_64 的 AOT 产物，ART 退化成 <strong>Nterp 解释器</strong>执行 Java 字节码；解释执行 + 加固壳的运行时自修改代码，在 Android 14 的 W^X 限制下就触发 <code>SEGV_ACCERR</code>。</p><p><strong>解法（20 秒，必须写进安装流程）：</strong></p><div class="code-wrap"><div class="code-lang">text</div><pre><code>adb shell cmd package compile -m speed -f &lt;package&gt;</code></pre></div><p>执行后 <code>Success</code>，重新启动即正常，画面完整渲染、进程稳定、无 Fatal signal。</p><blockquote><p>这是本项目对「能不能跑商业 arm64 应用」的正面回答：<strong>能，但每个 arm64 包安装后必须补一次强制 AOT 编译</strong>。不做这一步，用户看到的就是「闪退」，而这占了商业 APK 的绝大多数。</p></blockquote><h3 id="c6-镜像选择的硬权衡决定架构形态">C.6 镜像选择的硬权衡（决定架构形态）<a class="anchor" href="#c6-镜像选择的硬权衡决定架构形态" aria-label="锚点">#</a></h3><p>实测两个镜像的能力是<strong>互斥</strong>的，无法合并：</p><div class="table-wrap"><table><thead><tr><th></th><th><code>default</code> (AOSP)</th><th><code>google_apis_playstore</code></th></tr></thead><tbody><tr><td><code>ro.build.type</code></td><td><code>userdebug</code></td><td><code>user</code></td></tr>
+<tr><td><code>adb root</code></td><td>✅ 可用</td><td>❌ <code>adbd cannot run as root in production builds</code></td></tr>
+<tr><td>ARM 转译</td><td>❌ 无 <code>libndk_translation</code></td><td>✅ <code>abilist = x86_64,arm64-v8a</code></td></tr>
+<tr><td>能装的 APK</td><td>仅含 x86_64/x86 的</td><td>全部（含纯 arm64）</td></tr>
+<tr><td>多 display 分配 Activity</td><td>✅ root 后可 <code>am start --display N</code></td><td>❌ 无 root，<code>SecurityException: launchDisplayId</code></td></tr></tbody></table></div><p><strong>结论：单一镜像无法同时满足「跑商业 arm64 应用」和「一 APK 一窗口」。</strong></p><p>因此架构改为<strong>双运行时按 ABI 分派</strong>——这反而更贴近「中转站」的本义：</p><div class="table-wrap"><table><thead><tr><th>运行时</th><th>镜像</th><th>承接</th><th>窗口能力</th></tr></thead><tbody><tr><td><code>relay-x86</code></td><td><code>android-34;default;x86_64</code></td><td>含 x86_64 的 APK（开源、跨平台应用）</td><td>多窗口（root + 每 app 独立 display）</td></tr>
+<tr><td><code>relay-arm</code></td><td><code>android-34;google_apis_playstore;x86_64</code></td><td>纯 arm64 的 APK（国内商业应用）</td><td>单窗口 + 应用切换</td></tr></tbody></table></div><p>安装时先解析 ABI，再决定投给哪个运行时，并对用户说明差异。这正好复用 §B.2 的 ABI 三档判定。</p><h3 id="c7-对设计的影响需要改的地方">C.7 对设计的影响（需要改的地方）<a class="anchor" href="#c7-对设计的影响需要改的地方" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>文档位置</th><th>原判断</th><th>修正为</th></tr></thead><tbody><tr><td>§3.1</td><td>VT 被 VBS 独占，必须释放并重启</td><td><strong>不成立</strong>，WHPX 直接可用</td></tr>
+<tr><td>§4.1</td><td>决策 AEHD</td><td><strong>WHPX 先行</strong>；AEHD 留作追帧率时的对比项</td></tr>
+<tr><td>§5 依赖清单</td><td><code>system-images;android-14;default;x86_64</code></td><td>双镜像：<code>android-34;default;x86_64</code> + <code>android-34;google_apis_playstore;x86_64</code></td></tr>
+<tr><td>§4.3 显示</td><td>headless + scrcpy，多窗口</td><td>仍成立，但补一条：<strong>需 root</strong> 才能分配 display，故仅 x86 运行时支持</td></tr>
+<tr><td>§6.2 安装</td><td>解析 ABI 分三档提示</td><td>增加一步：<strong>arm64 包必须 <code>cmd package compile -m speed -f</code></strong>，否则解释器崩溃</td></tr></tbody></table></div><h3 id="c8-剩余未知">C.8 剩余未知<a class="anchor" href="#c8-剩余未知" aria-label="锚点">#</a></h3><ol><li><strong>3D 场景帧率</strong>——本轮只测了 2D UI。目标场景（短剧类）不需要，但若要覆盖手游，需补测（对应 §4.2 的 gfxstream 上限）。</li><li><strong>scrcpy 多路投屏</strong>（<code>yume-chan/scrcpy</code> + <code>--display-id</code>）——display 已能造出、应用已能启动进去，但 H.264 流能否并发拉取未验证。</li><li><strong>AOT 编译耗时随包体增长</strong>——约 85 MB 包需 20 s；200 MB 以上大包需实测，可能要放进「安装进度条」。</li><li><strong>设备指纹 SDK 对虚拟环境的检测</strong>——需另选合规样本验证。</li></ol><hr><h2 id="附录-dm1-实测结果2026-12-27已跑通">附录 D：M1 实测结果（2026-12-27，已跑通）<a class="anchor" href="#附录-dm1-实测结果2026-12-27已跑通" aria-label="锚点">#</a></h2><p><strong>出口条件达成</strong>：一条命令 <code>node src/main/cli.mjs &amp;lt;app.apk&amp;gt;</code> 完成 APK 解析 → ABI 分派 → 运行时就绪 → 安装 → 启动 → scrcpy 独立窗口，全程无模拟器界面。</p><h3 id="d1-模块落点零第三方依赖node-22">D.1 模块落点（零第三方依赖，Node 22）<a class="anchor" href="#d1-模块落点零第三方依赖node-22" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>文件</th><th>职责</th></tr></thead><tbody><tr><td><code>src/main/apk/zip.mjs</code></td><td>纯 Node ZIP central directory 读取</td></tr>
+<tr><td><code>src/main/apk/axml.mjs</code></td><td>Binary AndroidManifest.xml 解析（包名、版本、minSdk、launcher）</td></tr>
+<tr><td><code>src/main/apk/inspector.mjs</code></td><td>ABI 扫描与四档分派（native64 / native32 / pure-java / translated）</td></tr>
+<tr><td><code>src/main/adb/client.mjs</code></td><td>adb 封装（install / shell / AOT / resolveLauncher / emuKill）</td></tr>
+<tr><td><code>src/main/runtime/host.mjs</code></td><td>双运行时生命周期、内存互斥、启动等待、唤醒、root</td></tr>
+<tr><td><code>src/main/scrcpy/launcher.mjs</code></td><td>scrcpy 5.2 窗口启动</td></tr>
+<tr><td><code>src/main/cli.mjs</code></td><td>入口 CLI</td></tr></tbody></table></div><h3 id="d2-实测记录">D.2 实测记录<a class="anchor" href="#d2-实测记录" aria-label="锚点">#</a></h3><div class="table-wrap"><table><thead><tr><th>场景</th><th>结果</th></tr></thead><tbody><tr><td>AXML 解析</td><td>F-Droid 2.0.3 / NewPipe 0.29.3 / VLC 3.7.2 的包名、版本、minSdk、launcher 全部与实测一致</td></tr>
+<tr><td><code>relay</code> (AOSP, <code>emulator-5555</code>)</td><td>NewPipe、VLC 安装+启动成功；root 已获取</td></tr>
+<tr><td>scrcpy 窗口</td><td>标题 <code>org.videolan.vlc — apk-relay</code>，<code>scrcpy-server</code> 推送成功，<code>Renderer: direct3d11</code> / <code>Video decoding: d3d11va</code> / <code>Texture (D3D11VA): 1280x720</code>——H.264 硬解链路通</td></tr>
+<tr><td><code>relay-gapps</code> (Play, <code>emulator-5557</code>)</td><td>自动关闭前一运行时、冷启完成、F-Droid 安装+启动成功；<code>abilist = x86_64,arm64-v8a</code></td></tr>
+<tr><td>切回 <code>relay</code></td><td>自动关闭 Play 运行时、冷启、NewPipe 秒启复用，<code>mCurrentFocus</code> 正确</td></tr>
+<tr><td>快照冷启</td><td>约 30–40 s（较 M0 首次全量启动 120–360 s 明显下降）</td></tr></tbody></table></div><h3 id="d3-新增的两个-windows-工程坑">D.3 新增的两个 Windows 工程坑<a class="anchor" href="#d3-新增的两个-windows-工程坑" aria-label="锚点">#</a></h3><ol><li><strong>Node 直接 <code>spawn</code> emulator 会让它在 3 秒内退出</strong>（<code>exitCode=1</code>，日志止于 <code>Concatenated backend parameters</code>），而 PowerShell <code>Start-Process -PassThru</code> 稳定。原因是 Windows 下子进程继承 Node 的 stdio 句柄触发 emulator 的父进程退出处理。<code>runtime/host.mjs</code> 已改为通过 <code>Start-Process</code> 分离启动，并用 <code>tasklist</code> 按 PID 判活。</li><li><strong><code>-port N</code> 对应的 adb 端口就是 N</strong>（不是 N+1），必须是奇数。因此 <code>relay</code> 用 <code>-port 5555</code> → <code>emulator-5555</code>，<code>relay-gapps</code> 用 <code>-port 5557</code> → <code>emulator-5557</code>；误用 5556 会触发 <code>Requested adb port is an even number</code> 警告且串号与预期不符。</li></ol><h3 id="d4-m1-范围边界">D.4 M1 范围边界<a class="anchor" href="#d4-m1-范围边界" aria-label="锚点">#</a></h3><ul><li>每应用独立 display / 多窗口并行属于 M3；M1 为单窗口投屏，但 <code>cli.mjs</code> 已预留 <code>--display-id=N</code></li><li>桌面快捷方式、图标提取、文件关联、窗口尺寸记忆属于 M2</li><li><code>--runtime=NAME</code> 为调试用覆盖开关，默认按 ABI 自动分派</li></ul></main>
+</div>
+<script>
+const btn=document.getElementById('themeBtn');
+const root=document.documentElement;
+function applyTheme(t){root.dataset.theme=t;btn.textContent=t==='dark'?'浅色模式':'深色模式';}
+applyTheme(localStorage.getItem('apk-relay-theme')||'light');
+btn.addEventListener('click',()=>{const t=root.dataset.theme==='dark'?'light':'dark';
+  localStorage.setItem('apk-relay-theme',t);applyTheme(t);});
+const items=[...document.querySelectorAll('.nav-item')];
+const map=new Map(items.map(a=>[a.getAttribute('href').slice(1),a]));
+const obs=new IntersectionObserver(entries=>{
+  for(const e of entries){if(e.isIntersecting){
+    items.forEach(a=>a.classList.remove('active'));
+    const a=map.get(e.target.id);if(a)a.classList.add('active');break;
+  }}
+},{rootMargin:'-70px 0px -75% 0px',threshold:0});
+document.querySelectorAll('main h2[id],main h3[id]').forEach(h=>obs.observe(h));
+</script>
+</body>
+</html>
