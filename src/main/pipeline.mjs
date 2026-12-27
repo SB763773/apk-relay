@@ -84,9 +84,18 @@ export async function prepareApk(apkPath, opts = {}) {
 
   if (info.forceAot) {
     log('\n=== [4b/6] 强制 AOT 编译（arm64 必需） ===');
-    const aot = adb.forceAot(info.package, serial);
-    log(`  ${aot.text.split(/\r?\n/)[0] || '(无输出)'}`);
-    if (!/Success/i.test(aot.text) && !/Compiled/i.test(aot.text)) {
+    log(`  [AOT] 开始 ${info.package}（DEX 编译耗时取决于 DEX 体积，而非 APK 总大小）`);
+    const aot = await adb.forceAot(info.package, serial, { onProgress: log });
+    const summary = [
+      `${aot.elapsedSec}s`,
+      aot.dex2oatWallMs !== null ? `dex2oat ${(aot.dex2oatWallMs / 1000).toFixed(2)}s` : null,
+      aot.odexBytes !== null ? `odex ${(aot.odexBytes / 1048576).toFixed(1)}MB` : null,
+      aot.status ? `status=${aot.status}` : null,
+    ].filter(Boolean).join(' · ');
+    log(`  [AOT] 完成: ${summary}`);
+    if (aot.status && !/PERFORMED|VERIFIED/i.test(aot.status)) {
+      log('  [warn] AOT 未明确成功，应用可能闪退');
+    } else if (!/Success/i.test(aot.text) && !/PERFORMED|Compiled/i.test(aot.text)) {
       log('  [warn] AOT 未明确成功，应用可能闪退');
     }
   }

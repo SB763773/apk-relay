@@ -1,8 +1,8 @@
 # APK 中转站 · 设计文档
 
-> **代号** `apk-relay` ｜ **版本** v0.1 ｜ **日期** 2026-12-13 ｜ **状态** M0 – M4 已验证 · 可一键部署
+> **代号** `apk-relay` ｜ **版本** v0.1 ｜ **日期** 2026-12-13 ｜ **状态** M0 – M5 已验证 · 可一键部署
 >
-> **仓库** https://github.com/SB763773/apk-relay ｜ **实测结论** 见 [附录 C](#附录-cm0-实测结果2026-12-13已跑通)、[附录 D](#附录-dm1-实测结果2026-12-27已跑通)、[附录 E](#附录-em2-实测结果2026-12-27已跑通)、[附录 F](#附录-fm3-实测结果2026-12-27已跑通) 与 [附录 G](#附录-gm4-实测结果2026-12-27已跑通)
+> **仓库** https://github.com/SB763773/apk-relay ｜ **实测结论** 见 [附录 C](#附录-cm0-实测结果2026-12-13已跑通)、[附录 D](#附录-dm1-实测结果2026-12-27已跑通)、[附录 E](#附录-em2-实测结果2026-12-27已跑通)、[附录 F](#附录-fm3-实测结果2026-12-27已跑通)、[附录 G](#附录-gm4-实测结果2026-12-27已跑通) 与 [附录 H](#附录-hm5-边界实测结果2026-12-27已跑通)
 
 ---
 
@@ -53,7 +53,7 @@
   - [C.5 arm64 商业应用的崩溃根因与解法](#c5-arm64-商业应用的崩溃根因与解法)
   - [C.6 镜像选择的硬权衡](#c6-镜像选择的硬权衡决定架构形态)
   - [C.7 对设计的影响](#c7-对设计的影响需要改的地方)
-  - [C.8 剩余未知](#c8-剩余未知)
+  - [C.8 剩余未知（第 1 / 3 / 4 项已于 M5 关闭）](#c8-剩余未知第-1-3-4-项已于-m5-关闭)
 - [附录 D：M1 实测结果（2026-12-27，已跑通）](#附录-dm1-实测结果2026-12-27已跑通)
   - [D.1 模块落点](#d1-模块落点零第三方依赖node-22)
   - [D.2 实测记录](#d2-实测记录)
@@ -74,6 +74,11 @@
   - [G.2 一键部署流程](#g2-一键部署流程)
   - [G.3 实测记录](#g3-实测记录)
   - [G.4 范围边界](#g4-范围边界)
+- [附录 H：M5 边界实测结果（2026-12-27，已跑通）](#附录-hm5-边界实测结果2026-12-27已跑通)
+  - [H.1 3D 帧率与 gfxstream 上限](#h1-3d-帧率与-gfxstream-上限)
+  - [H.2 大包 AOT 耗时与进度反馈](#h2-大包-aot-耗时与进度反馈)
+  - [H.3 设备指纹与反虚拟化检测面](#h3-设备指纹与反虚拟化检测面)
+  - [H.4 复跑方式与范围边界](#h4-复跑方式与范围边界)
 
 > [!IMPORTANT]
 > 正文 §3.1、§4.1 为早期判断，已被附录 C / C.7 的实测修正，阅读时请以附录为准。
@@ -330,7 +335,8 @@ Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest �
 | 聊天 / 阅读 / 网盘 / 办公 | **90–95%** | 几乎无感，这是本项目的主战场 |
 | 短视频 / 信息流 | **85–90%** | 视频解码走宿主硬解，流畅 |
 | 2D 游戏 / 卡牌 | **75–85%** | gfxstream 足够 |
-| 3D 手游（绝区零 / 三角洲类） | **50–75%**，且**兼容性风险高** | 需实测；反外挂检测可能直接拦截 |
+| 3D 渲染 / 休闲 3D 游戏 | **已实测 59 fps**（Minetest，1280×720，60 Hz 上限） | gfxstream 命中 RTX 5060，见附录 H.1；重场景（Celestia）稳态 ~40 fps |
+| 3D 手游（绝区零 / 三角洲类） | **50–75%**，且**兼容性风险高** | 指纹审计显示 9–10/11 项模拟器特征暴露，反外挂可能直接拦截，见附录 H.3 |
 
 > 与商业模拟器的差距主要在图形栈工程积累（MuMu 打磨五年）。自建方案的合理目标是「够用 + 干净」，不是「跑赢 MuMu」。
 
@@ -346,7 +352,8 @@ Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest �
 | R4 | 手游反虚拟化检测 → 封号 | 中 | **高** | 文档明示；对带反外挂的游戏不承诺可用 |
 | R5 | 家庭版无 Hyper-V，GPU-PV/直通路线不可用 | 已确认 | 高 | 已放弃该路线，见 §3.2 |
 | R6 | 15.7GB 内存，两个运行时同时跑会挤爆宿主 | 中 | 中 | 双运行时内存互斥，切换时自动关闭另一运行时 |
-| R7 | gfxstream 在 RTX 50 系驱动上表现未知 | **已验证** | — | 命中 RTX 5060，2D 45.9 fps；3D 场景仍待测 |
+| R7 | gfxstream 在 RTX 50 系驱动上表现未知 | **已验证** | — | 命中 RTX 5060，2D 45.9 fps、3D 59 fps（60 Hz 封顶）；重 3D 场景 ~40 fps，见附录 H.1 |
+| R9 | 3D 基准应用自身兼容性 | 中 | 低 | GLMark2 2023.01 在 Android 14 + gfxstream 下 `Log::info` SIGSEGV，改用 Minetest / Celestia 实测，见附录 H.1 |
 | R8 | 系统镜像体积大（双镜像）且 Play 组件合规问题 | 中 | 中 | 首次运行按需下载；合规样本仅用 F-Droid 开源应用 |
 
 ---
@@ -360,6 +367,7 @@ Android Emulator 用的是 **gfxstream**（原 goldfish-opengl），把 guest �
 | **M2 壳层** ✅ | Electron 壳 + 快捷方式 + 图标 + 文件关联 | 双击 APK 全流程无手工介入（附录 E） |
 | **M3 体验** ✅ | 窗口记忆 + 文件桥 + 空闲回收 + 多应用并行 | G1–G6 全达标（附录 F） |
 | **M4 分发** ✅ | 安装器（含依赖自举） | `install.ps1` / `--setup` 一键装完，路径可重定位（附录 G） |
+| **M5 边界验证** ✅ | 3D 帧率 / 大包 AOT 进度 / 指纹审计 | 3D 59 fps、434 MB 包 AOT 2.45s 带实时进度、指纹 9–10/11 项命中（附录 H） |
 
 **M0 决策已落地**：gfxstream 在 RTX 5060 上跑出可用帧率，WHPX 直接可用，方案维持原定位继续推进。
 
@@ -404,10 +412,11 @@ apk-relay/
 │     └─ shell/              工具路径解析、快捷方式、关联、窗口记忆、状态路径
 ├─ scripts/
 │  ├─ install.ps1 / .cmd     干净机器一键安装入口（无 Node 时自举 Node 22）
-│  └─ M0 验证、样本抓取、文档渲染
+│  └─ M0 / M5 验证、样本抓取、文档渲染
 ├─ docs/
 │  ├─ DESIGN.md              本文档
-│  └─ DESIGN.html            自包含 HTML 阅读版
+│  ├─ DESIGN.html            自包含 HTML 阅读版
+│  └─ m5-report.json         M5 自动验证原始输出
 └─ samples/                  合规 APK 与渲染截图（不入 git）
 ```
 
@@ -418,9 +427,9 @@ apk-relay/
 1. ✅ **已决**：镜像定 Android 14（`android-34`），双镜像按 ABI 分派；M0 已验证 gfxstream 可用。
 2. ✅ **已决**：scrcpy 用原生窗口（实现快、Direct3D11 硬解已通）；窗口几何由 Win32 `MoveWindow` 精确还原；嵌入自绘容器不列入 M4，如后续需要统一管理再评估。
 3. ✅ **已决**：纯 ARM 应用不拒绝，分派 `relay-gapps` 并强制 AOT 编译。
-4. ⬜ **待测**：3D 场景帧率与 gfxstream 上限（当前仅测 2D）。
-5. ⬜ **待测**：200 MB 以上大包 AOT 编译耗时与进度反馈。
-6. ⬜ **待测**：设备指纹 SDK 对虚拟环境的检测（另选合规样本验证）。
+4. ✅ **已验证**：3D 场景帧率与 gfxstream 上限——Minetest 稳态 59 fps（60 Hz 封顶），Celestia 重场景 ~40 fps，见附录 H.1。
+5. ✅ **已验证**：200 MB 以上大包 AOT 编译耗时与进度反馈——433.71 MB Celestia 安装 5.99s、AOT 2.45s，CLI / Electron 实时输出心跳与 `DexContainerFileDexoptResult`，进度取决于 DEX 体积而非 APK 总大小，见附录 H.2。
+6. ✅ **已验证**：设备指纹 / 反虚拟化检测面——双运行时命中 10/11 与 9/11 项典型模拟器信号，Play 镜像仅能规避其中 2 项；带强反外挂的手游明确不承诺可用，见附录 H.3。
 
 ---
 
@@ -576,12 +585,12 @@ adb shell cmd package compile -m speed -f <package>
 | §4.3 显示 | headless + scrcpy，多窗口 | 仍成立，但补一条：**需 root** 才能分配 display，故仅 x86 运行时支持 |
 | §6.2 安装 | 解析 ABI 分三档提示 | 增加一步：**arm64 包必须 `cmd package compile -m speed -f`**，否则解释器崩溃 |
 
-### C.8 剩余未知
+### C.8 剩余未知（第 1 / 3 / 4 项已于 M5 关闭）
 
-1. **3D 场景帧率**——本轮只测了 2D UI。目标场景（短剧类）不需要，但若要覆盖手游，需补测（对应 §4.2 的 gfxstream 上限）。
-2. **scrcpy 多路投屏**（`yume-chan/scrcpy` + `--display-id`）——display 已能造出、应用已能启动进去，但 H.264 流能否并发拉取未验证。
-3. **AOT 编译耗时随包体增长**——约 85 MB 包需 20 s；200 MB 以上大包需实测，可能要放进「安装进度条」。
-4. **设备指纹 SDK 对虚拟环境的检测**——需另选合规样本验证。
+1. ✅ **3D 场景帧率**——已于 M5 实测：Minetest 59 fps、Celestia 稳态 ~40 fps，见附录 H.1。
+2. ⬜ **scrcpy 多路投屏**（`yume-chan/scrcpy` + `--display-id`）——display 已能造出、应用已能启动进去，但 H.264 流能否并发拉取未验证；当前多窗口走多个 scrcpy 进程，已满足 M3 需求。
+3. ✅ **AOT 编译耗时随包体增长**——433 MB 包仅需 2.45 s（DEX 4.12 MB）；耗时由 DEX 决定而非 APK 总大小，并已补实时进度输出，见附录 H.2。
+4. ✅ **设备指纹 SDK 对虚拟环境的检测**——已于 M5 完成双运行时指纹审计，见附录 H.3。
 
 ---
 
@@ -710,7 +719,7 @@ adb shell cmd package compile -m speed -f <package>
 ### F.4 M3 范围边界
 
 - 并行上限为 4 个 overlay display（同一 `relay` 运行时）；纯 ARM 应用仍需 `relay-gapps` 单窗口运行，与 `relay` 互斥
-- 嵌入自绘容器、3D 帧率上限与大包 AOT 进度反馈留待后续；安装器自举已于 M4 完成（附录 G）
+- 嵌入自绘容器留待后续；安装器自举已于 M4 完成（附录 G），3D 帧率上限与大包 AOT 进度反馈已于 M5 完成（附录 H）
 - 维护入口：`node src/main/cli.mjs --reaper-status | --bridge-status | --list-windows | --reset-displays`
 
 ---
@@ -764,6 +773,77 @@ node src/main/provisioner/setup.mjs --only=scrcpy,electron,app --vendor-dir=$env
 
 - 开发机已具备 SDK / JDK / 双 AVD，未重复下载约 2.2 GB 的干净机器全量包；下载 / 校验 / 解压 / SDK 调用 / 安装后运行各环节均已逐一实测
 - 独立 `install.ps1` 从 GitHub `main` 拉取源码树，依赖本仓库已推送的最新提交
-- 3D 场景帧率上限、200 MB 大包 AOT 进度反馈与设备指纹检测仍为 §12 待测项
+- 3D 场景帧率上限、200 MB 大包 AOT 进度反馈与设备指纹检测已于 M5 验证（附录 H）
+
+---
+
+## 附录 H：M5 边界实测结果（2026-12-27，已跑通）
+
+**出口条件**：把 §12 最后三项「待测」全部换成真实数字与可复跑脚本，并补齐强制 AOT 的实时进度反馈。
+
+### H.1 3D 帧率与 gfxstream 上限
+
+GLES 后端：`GLES: Google (NVIDIA Corporation), Android Emulator OpenGL ES Translator (NVIDIA GeForce RTX 5060 Laptop GPU/PCIe/SSE2), OpenGL ES 3.1 (4.5.0 NVIDIA 621.01)`，`ro.hardware.egl=emulation`（host-forwarded，非 SwiftShader）。
+
+测法：不再用 `dumpsys gfxinfo`（只统计 UI RenderThread），改采 gfxstream 自身每秒输出的 `EGL_emulation: app_time_stats: avg=...ms count=...`，按目标应用 pid 过滤，剔除加载尖峰后取稳态。`SurfaceFlinger --latency` 对 BLAST 层只保留 127 帧静态窗口，不适合长时采样。
+
+| 合规样本（F-Droid） | 场景 | 稳态帧率 | 平均帧耗时 | 备注 |
+|---|---|---|---|---|
+| `net.minetest.minetest` 5.18.1（41.55 MB，x86_64） | 主菜单 3D 世界背景，1280×720 | **59 fps** | 17.12 ms | 7 次采样 / 413 帧，顶到 60 Hz 上限，与 2D 45.9 fps 同源链路 |
+| `space.celestia.mobilecelestia` 26.10.0（433.71 MB，x86_64） | 3D 天文实时渲染 | **~40 fps** | 14.4–14.9 ms | 稳态 38–44 帧/秒；星表与纹理加载阶段瞬时跌至 2–23 fps |
+| `org.linaro.glmark2` 2023.01（9.5 MB，x86_64） | GLES2 基准 | 崩溃 | — | `Log::info` SIGSEGV（fault addr 0x2），Android 14 + gfxstream 下不兼容；已登记 R9，改用真实 3D 引擎样本 |
+
+**结论**：gfxstream 在 RTX 5060 上跑轻量 3D 可稳定贴 60 Hz，重 3D 场景 ~40 fps；上限来自 gfxstream 转发开销与 60 Hz vsync，不来自 GPU 算力。商业 3D 手游的瓶颈更多在反虚拟化检测而非帧率（见 H.3）。
+
+### H.2 大包 AOT 耗时与进度反馈
+
+| 样本 | APK 体积 | DEX 体积 | `adb install` | 强制 AOT 总耗时 | `dex2oat` 墙钟 / CPU | 产物 | Status |
+|---|---|---|---|---|---|---|---|
+| `space.celestia.mobilecelestia` | 433.71 MB | 4.12 MB | **5.99 s** | **2.45 s** | 2278 ms / 4790 ms | odex 4.49 MB → 22.99 MB | `PERFORMED` |
+| `org.openttd.fdroid` 13.4 | 213.76 MB | 0.87 MB | 已在同环境验证 | < 1 s 量级 | — | — | — |
+| `org.fdroid.fdroid`（`relay-gapps` 进度联调） | 12.18 MB | ~7 MB | Success | **6.62 s** | 6456 ms / 18730 ms | odex 21.31 MB → 80.82 MB | `PERFORMED` |
+
+**关键发现**：AOT 耗时与 APK 总体积几乎无关，由 **DEX 体积与类复杂度**决定——433 MB 包（大量星表与 .so 资源）只需 2.45 s，而 12 MB 的 F-Droid（DEX 更大）要 6.62 s。因此「200 MB 大包需要长时间等待」是误解，但**等待期间无输出**确实存在体验问题。
+
+**已落地的进度反馈**：`Adb.forceAot(pkg, serial, { onProgress })` 改用 `cmd package compile -m speed -f -v`，流式输出：
+
+1. 启动即显示 `Job running. To cancel it, run 'pm art cancel <uuid>'`（含可取消命令）；
+2. 编译期间每秒心跳：`[AOT] 编译中 Ns · dex2oat (<pkg>)`；
+3. 完成时输出 `DexContainerFileDexoptResult{... dex2oatWallTimeMillis=...}` 与汇总 `耗时 · dex2oat · odex · status`；
+4. `pipeline.mjs` 把 `onProgress` 接到 `log`，CLI 与 Electron 面板同步可见；守护/多开链路无回归。
+
+### H.3 设备指纹与反虚拟化检测面
+
+`scripts/m5-validate.mjs --all` 对两个运行时各审计 11 项常见判定信号：
+
+| ID | 检测信号 | `relay`（AOSP root） | `relay-gapps`（Play） |
+|---|---|---|---|
+| FP1 | `ro.kernel.qemu=1` | **命中** `1` | **命中** `1` |
+| FP2 | `Build.HARDWARE=ranchu` / `BOARD=goldfish_x86_64` | **命中** | **命中** |
+| FP3 | `Build.FINGERPRINT` 含 `sdk` / `emu` | **命中** `Android/sdk_phone64_x86_64/emu64x:14/.../test-keys` | **命中** `google/sdk_gphone64_x86_64/emu64xa:14/.../release-keys` |
+| FP4 | `Build.MODEL` 含 `SDK built for` | **命中** `Android SDK built for x86_64` | 未命中（`sdk_gphone64_x86_64`） |
+| FP5 | `test-keys` / `userdebug` | **命中** | 未命中（`release-keys` / `user`） |
+| FP6 | `ro.serialno=EMULATOR*` | **命中** `EMULATOR37X3X10X0` | **命中** 同序列号 |
+| FP7 | `gsm.version.baseband=1.0.0.0` | **命中** | **命中** |
+| FP8 | Goldfish 传感器 | **命中** 14 / 44 个 | **命中** 14 / 44 个 |
+| FP9 | `ro.hardware.egl=emulation` + GLES Translator 字样 | **命中** | **命中** |
+| FP10 | `/proc/cpuinfo` 暴露宿主 CPU 型号 | **命中** `13th Gen Intel(R) Core(TM) i7-13700HX` | **命中** 同型号 |
+| FP11 | `ro.dalvik.vm.native.bridge=libndk_translation.so` | 未命中（`0`） | **命中** |
+| **合计** | | **10 / 11** | **9 / 11** |
+
+**结论**：Play 镜像只解决了「test-keys / userdebug / manufacturer=unknown」这类初级规则，对 `ro.kernel.qemu`、`ranchu`、`Goldfish`、`EMULATOR*` 序列号与 GLES Translator 字符串等硬信号完全无能为力；WHPX 还把宿主真实 CPU 型号透进了 `/proc/cpuinfo`。任何带成熟反外挂 / 设备指纹 SDK 的应用都能在 1 次探测内判定虚拟环境。**这是路线本身的边界，不在 M5 内做伪造或绕过**（风险 R4 保持「不承诺可用」）；普通应用、内容消费、办公与开源游戏不受影响。
+
+### H.4 复跑方式与范围边界
+
+```text
+node scripts/m5-validate.mjs --all --json=docs/m5-report.json
+node scripts/m5-validate.mjs --3d samples/net.minetest.minetest_5180001.apk --activity net.minetest.minetest/.MainActivity
+node scripts/m5-validate.mjs --aot samples/space.celestia.mobilecelestia_727.apk
+node scripts/m5-validate.mjs --fingerprint --runtime=relay-gapps
+```
+
+- 样本均来自清华 F-Droid 镜像（开源合规），原始 JSON 输出在 `docs/m5-report.json`，不入 git 的 APK 样本在 `samples/`
+- 双运行时互斥：`--all` 会依次启动 `relay` → `relay-gapps` → `relay`，单次约 2m20s
+- 未覆盖：scrcpy 多路 H.264 流并发（`--display-id` 单进程多路）；反外挂 SDK 的黑盒实测（不引入闭源游戏与账号）
 
 

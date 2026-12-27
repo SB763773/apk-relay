@@ -1,0 +1,252 @@
+{
+  "at": "2026-12-27T08:23:57.053Z",
+  "gpu": {
+    "line": "GLES: Google (NVIDIA Corporation), Android Emulator OpenGL ES Translator (NVIDIA GeForce RTX 5060 Laptop GPU/PCIe/SSE2), OpenGL ES 3.1 (4.5.0 NVIDIA 621.01)",
+    "forwardedToNvidia": true,
+    "translatorDisclosed": true,
+    "eglProp": "emulation"
+  },
+  "fps3d": {
+    "package": "net.minetest.minetest",
+    "sizeMB": 41.55,
+    "abis": [
+      "x86_64",
+      "x86",
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "durationSec": 10,
+    "samples": 7,
+    "frames": 413,
+    "fps": 59,
+    "avgFrameMs": 17.12,
+    "minAvgMs": 17.03,
+    "maxAvgMs": 17.18
+  },
+  "aot": {
+    "package": "space.celestia.mobilecelestia",
+    "apkMB": 433.71,
+    "installSec": 5.99,
+    "aotWallSec": 2.45,
+    "dex2oatMs": 2278,
+    "dex2oatCpuMs": 4790,
+    "odexMB": 22.99,
+    "status": "PERFORMED",
+    "dexContainers": 1
+  },
+  "fingerprint": {
+    "serial": "emulator-5555",
+    "props": {
+      "ro.build.fingerprint": "Android/sdk_phone64_x86_64/emu64x:14/UE1A.230829.036.A1/11228894:userdebug/test-keys",
+      "ro.build.display.id": "sdk_phone64_x86_64-userdebug 14 UE1A.230829.036.A1 11228894 test-keys",
+      "ro.build.type": "userdebug",
+      "ro.build.tags": "test-keys",
+      "ro.product.model": "Android SDK built for x86_64",
+      "ro.product.manufacturer": "unknown",
+      "ro.product.brand": "Android",
+      "ro.product.board": "goldfish_x86_64",
+      "ro.hardware": "ranchu",
+      "ro.hardware.egl": "emulation",
+      "ro.hardware.vulkan": "ranchu",
+      "ro.kernel.qemu": "1",
+      "ro.product.cpu.abi": "x86_64",
+      "ro.product.cpu.abilist": "x86_64",
+      "ro.serialno": "EMULATOR37X3X10X0",
+      "gsm.version.baseband": "1.0.0.0",
+      "ro.dalvik.vm.native.bridge": "0",
+      "ro.ndk_translation.version": ""
+    },
+    "cpuModel": "13th Gen Intel(R) Core(TM) i7-13700HX",
+    "sensorCount": 44,
+    "hits": [
+      "FP1",
+      "FP2",
+      "FP3",
+      "FP4",
+      "FP5",
+      "FP6",
+      "FP7",
+      "FP8",
+      "FP9",
+      "FP10"
+    ],
+    "flags": [
+      {
+        "id": "FP1",
+        "name": "ro.kernel.qemu=1",
+        "hit": true,
+        "value": "1"
+      },
+      {
+        "id": "FP2",
+        "name": "Build.HARDWARE=ranchu / BOARD=goldfish",
+        "hit": true,
+        "value": "ranchu / goldfish_x86_64"
+      },
+      {
+        "id": "FP3",
+        "name": "Build.FINGERPRINT 含 sdk/emu",
+        "hit": true,
+        "value": "Android/sdk_phone64_x86_64/emu64x:14/UE1A.230829.036.A1/11228894:userdebug/test-keys"
+      },
+      {
+        "id": "FP4",
+        "name": "Build.MODEL 含 SDK built for",
+        "hit": true,
+        "value": "Android SDK built for x86_64"
+      },
+      {
+        "id": "FP5",
+        "name": "Build.TAGS=test-keys / TYPE=userdebug",
+        "hit": true,
+        "value": "test-keys / userdebug"
+      },
+      {
+        "id": "FP6",
+        "name": "序列号 EMULATOR*",
+        "hit": true,
+        "value": "EMULATOR37X3X10X0"
+      },
+      {
+        "id": "FP7",
+        "name": "基带 1.0.0.0 / 空",
+        "hit": true,
+        "value": "1.0.0.0"
+      },
+      {
+        "id": "FP8",
+        "name": "Goldfish 传感器",
+        "hit": true,
+        "value": "14 / 44 个"
+      },
+      {
+        "id": "FP9",
+        "name": "EGL=emulation + GLES Translator",
+        "hit": true,
+        "value": "emulation"
+      },
+      {
+        "id": "FP10",
+        "name": "/proc/cpuinfo 暴露宿主 CPU 型号",
+        "hit": true,
+        "value": "13th Gen Intel(R) Core(TM) i7-13700HX"
+      },
+      {
+        "id": "FP11",
+        "name": "libndk_translation ARM 转译桥",
+        "hit": false,
+        "value": "0"
+      }
+    ]
+  },
+  "fingerprintGapps": {
+    "serial": "emulator-5557",
+    "props": {
+      "ro.build.fingerprint": "google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.036.A4/12096271:user/release-keys",
+      "ro.build.display.id": "UE1A.230829.036.A4",
+      "ro.build.type": "user",
+      "ro.build.tags": "release-keys",
+      "ro.product.model": "sdk_gphone64_x86_64",
+      "ro.product.manufacturer": "Google",
+      "ro.product.brand": "google",
+      "ro.product.board": "goldfish_x86_64",
+      "ro.hardware": "ranchu",
+      "ro.hardware.egl": "emulation",
+      "ro.hardware.vulkan": "ranchu",
+      "ro.kernel.qemu": "1",
+      "ro.product.cpu.abi": "x86_64",
+      "ro.product.cpu.abilist": "x86_64,arm64-v8a",
+      "ro.serialno": "EMULATOR37X3X10X0",
+      "gsm.version.baseband": "1.0.0.0",
+      "ro.dalvik.vm.native.bridge": "libndk_translation.so",
+      "ro.ndk_translation.version": "0.2.3"
+    },
+    "cpuModel": "13th Gen Intel(R) Core(TM) i7-13700HX",
+    "sensorCount": 44,
+    "hits": [
+      "FP1",
+      "FP2",
+      "FP3",
+      "FP6",
+      "FP7",
+      "FP8",
+      "FP9",
+      "FP10",
+      "FP11"
+    ],
+    "flags": [
+      {
+        "id": "FP1",
+        "name": "ro.kernel.qemu=1",
+        "hit": true,
+        "value": "1"
+      },
+      {
+        "id": "FP2",
+        "name": "Build.HARDWARE=ranchu / BOARD=goldfish",
+        "hit": true,
+        "value": "ranchu / goldfish_x86_64"
+      },
+      {
+        "id": "FP3",
+        "name": "Build.FINGERPRINT 含 sdk/emu",
+        "hit": true,
+        "value": "google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.036.A4/12096271:user/release-keys"
+      },
+      {
+        "id": "FP4",
+        "name": "Build.MODEL 含 SDK built for",
+        "hit": false,
+        "value": "sdk_gphone64_x86_64"
+      },
+      {
+        "id": "FP5",
+        "name": "Build.TAGS=test-keys / TYPE=userdebug",
+        "hit": false,
+        "value": "release-keys / user"
+      },
+      {
+        "id": "FP6",
+        "name": "序列号 EMULATOR*",
+        "hit": true,
+        "value": "EMULATOR37X3X10X0"
+      },
+      {
+        "id": "FP7",
+        "name": "基带 1.0.0.0 / 空",
+        "hit": true,
+        "value": "1.0.0.0"
+      },
+      {
+        "id": "FP8",
+        "name": "Goldfish 传感器",
+        "hit": true,
+        "value": "14 / 44 个"
+      },
+      {
+        "id": "FP9",
+        "name": "EGL=emulation + GLES Translator",
+        "hit": true,
+        "value": "emulation"
+      },
+      {
+        "id": "FP10",
+        "name": "/proc/cpuinfo 暴露宿主 CPU 型号",
+        "hit": true,
+        "value": "13th Gen Intel(R) Core(TM) i7-13700HX"
+      },
+      {
+        "id": "FP11",
+        "name": "libndk_translation ARM 转译桥",
+        "hit": true,
+        "value": "libndk_translation.so"
+      }
+    ]
+  },
+  "gpuGapps": {
+    "line": "GLES: Google (NVIDIA Corporation), Android Emulator OpenGL ES Translator (NVIDIA GeForce RTX 5060 Laptop GPU/PCIe/SSE2), OpenGL ES 3.1 (4.5.0 NVIDIA 621.01)",
+    "forwardedToNvidia": true,
+    "translatorDisclosed": true,
+    "eglProp": "emulation"
+  }
+}
