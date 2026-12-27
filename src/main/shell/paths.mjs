@@ -17,6 +17,7 @@ export const WINDOWS_FILE = path.join(LOCAL_DIR, 'windows.json');
 export const DISPLAYS_FILE = path.join(LOCAL_DIR, 'displays.json');
 export const REAPER_FILE = path.join(LOCAL_DIR, 'reaper.json');
 export const SETTINGS_FILE = path.join(LOCAL_DIR, 'settings.json');
+export const LAUNCH_LOCK_FILE = path.join(LOCAL_DIR, 'launch-lock.json');
 
 export function ensureDirs() {
   for (const d of [LOCAL_DIR, ROAMING_DIR, ICON_DIR, BRIDGE_DIR, INBOX_DIR, OUTBOX_DIR]) {

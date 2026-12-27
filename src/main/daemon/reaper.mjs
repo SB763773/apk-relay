@@ -13,10 +13,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Adb } from '../adb/client.mjs';
 import { ADB_BIN, RUNTIMES } from '../runtime/host.mjs';
-import { DisplayAllocator } from '../display/manager.mjs';
+import { DisplayAllocator, clearOverlays, currentSpecs } from '../display/manager.mjs';
 import { syncBridge } from '../filebridge/sync.mjs';
 import { captureAppWindows, rememberWindows } from '../shell/window-memory.mjs';
-import { REAPER_FILE, SETTINGS_FILE, ensureDirs, readJson, writeJson } from '../shell/paths.mjs';
+import { REAPER_FILE, SETTINGS_FILE, LAUNCH_LOCK_FILE, ensureDirs, readJson, writeJson } from '../shell/paths.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, 'reaper.mjs');
@@ -116,8 +116,25 @@ async function tick({ quiet = false } = {}) {
   let reaped = false;
   if (serial && appWindows.length === 0) {
     idleSec += TICK_MS / 1000;
+    // M6: lingering overlay displays keep SurfaceFlinger compositing N extra
+    // 1280x720 layers (2D p50 degrades 16ms -> 26ms with 4 overlays). Release
+    // them shortly after the last app window closes; ensureOverlays() recreates
+    // the required slots on the next multi-window launch.
+    const lock = readJson(LAUNCH_LOCK_FILE, {});
+    const launchActive = Date.now() - (lock.at || 0) < 60000;
+    if (!launchActive && idleSec >= 20 && currentSpecs(adb, serial).length > 0) {
+      try {
+        clearOverlays(adb, serial);
+        allocator.reset(serial);
+        try { fs.unlinkSync(LAUNCH_LOCK_FILE); } catch {}
+        if (!quiet) console.log('[reaper] 无窗口空闲 20s，已释放 overlay display 降低合成开销');
+      } catch {}
+    }
     const threshold = settings.idleMinutes * 60;
     if (idleSec >= threshold) {
+      // Clear persisted overlay setting before shutdown so the next cold boot
+      // does not inherit N virtual displays from a previous session.
+      try { clearOverlays(adb, serial); allocator.reset(serial); } catch {}
       const r = adb.emuKill(serial);
       reaped = r.code === 0;
       if (reaped) {

@@ -99,7 +99,45 @@ function pickPng(apk, arsc, refs) {
   return null;
 }
 
+const ICON_CACHE_FILE = path.join(ICON_DIR, 'icon-cache.json');
+
+// M6: skip PNG -> ICO conversion when the same APK file is reopened.
+// Key includes size + mtimeMs so a replaced/updated APK invalidates the cache.
+function readIconCache(cacheKey) {
+  try {
+    const data = JSON.parse(fs.readFileSync(ICON_CACHE_FILE, 'utf8'));
+    const hit = data.entries?.[cacheKey];
+    if (hit && hit.icoPath && fs.existsSync(hit.icoPath) && fs.existsSync(hit.pngPath)) return hit;
+  } catch {}
+  return null;
+}
+
+function writeIconCache(cacheKey, value) {
+  try {
+    let data = {};
+    try { data = JSON.parse(fs.readFileSync(ICON_CACHE_FILE, 'utf8')); } catch {}
+    if (!data.entries || typeof data.entries !== 'object') data.entries = {};
+    // Keep the cache bounded to the most recent 128 APKs.
+    const keys = Object.keys(data.entries);
+    if (keys.length >= 128) {
+      for (const k of keys.slice(0, keys.length - 127)) delete data.entries[k];
+    }
+    data.entries[cacheKey] = value;
+    fs.mkdirSync(path.dirname(ICON_CACHE_FILE), { recursive: true });
+    fs.writeFileSync(ICON_CACHE_FILE, JSON.stringify(data), 'utf8');
+  } catch {}
+}
+
 export function extractIcon(apkPath, { outDir = ICON_DIR, packageName = null } = {}) {
+  let cacheKey = null;
+  if (outDir === ICON_DIR) {
+    try {
+      const st = fs.statSync(apkPath);
+      cacheKey = `${path.resolve(apkPath)}|${st.size}|${Math.round(st.mtimeMs)}|${packageName || ''}`;
+      const cached = readIconCache(cacheKey);
+      if (cached) return cached;
+    } catch {}
+  }
   const apk = openApk(apkPath);
   const manifest = parseAXML(readEntry(apk, 'AndroidManifest.xml'));
   const pkg = packageName || manifest.package || path.basename(apkPath, '.apk');
@@ -124,7 +162,7 @@ export function extractIcon(apkPath, { outDir = ICON_DIR, packageName = null } =
   }
   fs.writeFileSync(pngPath, data);
   pngToIco(pngPath, icoPath);
-  return {
+  const result = {
     appName,
     pkg,
     pngPath,
@@ -134,4 +172,6 @@ export function extractIcon(apkPath, { outDir = ICON_DIR, packageName = null } =
     pngBytes: data.length,
     icoBytes: fs.statSync(icoPath).size,
   };
+  if (cacheKey) writeIconCache(cacheKey, result);
+  return result;
 }

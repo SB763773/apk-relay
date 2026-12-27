@@ -1,0 +1,297 @@
+{
+  "at": "2026-12-27T14:57:25.854Z",
+  "thresholds": {
+    "cold": {
+      "label": "冷启动到可交互（已部署）",
+      "limit": 15,
+      "unit": "s",
+      "cmp": "<"
+    },
+    "warm": {
+      "label": "二次启动（运行时常驻）",
+      "limit": 3,
+      "unit": "s",
+      "cmp": "<"
+    },
+    "install50": {
+      "label": "安装 ~50MB APK",
+      "limit": 10,
+      "unit": "s",
+      "cmp": "<"
+    },
+    "fps2d": {
+      "label": "2D 应用窗口帧率",
+      "limit": 55,
+      "unit": "fps",
+      "cmp": ">="
+    },
+    "memory": {
+      "label": "运行时内存占用（4GB 配置）",
+      "limit": 6,
+      "unit": "GB",
+      "cmp": "<"
+    },
+    "reaper": {
+      "label": "宿主空闲回收触发",
+      "limit": 10,
+      "unit": "min",
+      "cmp": "="
+    },
+    "success": {
+      "label": "安装成功率（含 x86_64 ABI）",
+      "limit": 95,
+      "unit": "%",
+      "cmp": ">="
+    },
+    "multi": {
+      "label": "多路 scrcpy 并发窗口 / H.264 流",
+      "limit": 2,
+      "unit": "窗口",
+      "cmp": ">="
+    }
+  },
+  "metrics": {
+    "cold": {
+      "value": 35.63,
+      "threshold": "< 15s",
+      "pass": false,
+      "bootCompletedSec": 34.97,
+      "interactive": true,
+      "focus": "mCurrentFocus=Window{e61896d u0 com.android.settings/com.android.settings.Settings}",
+      "note": "含 AVD 从零冷启动与 root 提权；若运行时已常驻，见二次启动指标"
+    },
+    "warm": {
+      "value": 4.89,
+      "threshold": "< 3s",
+      "pass": false,
+      "prepareMs": null,
+      "scrcpyWindowVisible": true,
+      "window": {
+        "title": "org.fdroid.fdroid — apk-relay",
+        "x": 419,
+        "y": 247,
+        "width": 868,
+        "height": 517,
+        "maximized": false
+      },
+      "note": "终点为 scrcpy 独立窗口在 Win32 中可见（非仅进程启动）"
+    },
+    "install50": {
+      "value": 3.71,
+      "threshold": "< 10s",
+      "pass": true,
+      "apk": "org.videolan.vlc_13070208.apk",
+      "sizeMB": 49.08,
+      "success": true,
+      "output": "Performing Streamed Install\r\nSuccess"
+    },
+    "fps2d": {
+      "value": 70.2,
+      "threshold": ">= 55fps",
+      "pass": true,
+      "monkeyDone": true,
+      "durationSec": 3.3,
+      "frames": 234,
+      "p50ms": 16,
+      "p90ms": 25,
+      "steadyFpsFromP50": 62.5,
+      "jankPct": 8.97,
+      "missedVsync": 8,
+      "overlayDisplays": 0,
+      "method": "M0 同参数：monkey 600 事件设备内交互 + dumpsys gfxinfo（避开静态界面低帧假象）"
+    },
+    "memory": {
+      "value": 3.42,
+      "threshold": "< 6GB",
+      "pass": true,
+      "hostWorkingSetMB": 3499.8,
+      "hostPrivateMB": 5998.1,
+      "guestMemTotalMB": 3922,
+      "processes": [
+        {
+          "ProcessName": "emulator",
+          "Id": 47276,
+          "WorkingSetMB": 19.6,
+          "PrivateMB": 12.5
+        },
+        {
+          "ProcessName": "qemu-system-x86_64-headless",
+          "Id": 42724,
+          "WorkingSetMB": 3480.2,
+          "PrivateMB": 5985.6
+        }
+      ],
+      "note": "宿主 qemu 进程 WorkingSet 合计；guest 配置为 4GB"
+    },
+    "success": {
+      "value": 100,
+      "threshold": ">= 95%",
+      "pass": true,
+      "installed": 7,
+      "total": 7,
+      "results": [
+        {
+          "apk": "net.minetest.minetest_5180001.apk",
+          "sizeMB": 41.55,
+          "abis": [
+            "x86_64",
+            "x86",
+            "arm64-v8a",
+            "armeabi-v7a"
+          ],
+          "ok": true,
+          "sec": 0.98,
+          "detail": "Success"
+        },
+        {
+          "apk": "org.fdroid.fdroid_2000053.apk",
+          "sizeMB": 12.18,
+          "abis": [
+            "x86_64",
+            "x86",
+            "arm64-v8a",
+            "armeabi-v7a"
+          ],
+          "ok": true,
+          "sec": 1.82,
+          "detail": "Success"
+        },
+        {
+          "apk": "org.linaro.glmark2_2.apk",
+          "sizeMB": 9.5,
+          "abis": [
+            "x86_64",
+            "x86",
+            "arm64-v8a",
+            "armeabi-v7a"
+          ],
+          "ok": true,
+          "sec": 0.33,
+          "detail": "Success"
+        },
+        {
+          "apk": "org.openttd.fdroid_1340120.apk",
+          "sizeMB": 213.76,
+          "abis": [
+            "x86_64",
+            "x86",
+            "arm64-v8a",
+            "armeabi-v7a"
+          ],
+          "ok": true,
+          "sec": 2.52,
+          "detail": "Success"
+        },
+        {
+          "apk": "org.schabi.newpipe_1017.apk",
+          "sizeMB": 16.19,
+          "abis": [
+            "x86_64",
+            "x86",
+            "arm64-v8a",
+            "armeabi-v7a"
+          ],
+          "ok": true,
+          "sec": 1.33,
+          "detail": "Success"
+        },
+        {
+          "apk": "org.videolan.vlc_13070208.apk",
+          "sizeMB": 49.08,
+          "abis": [
+            "x86_64"
+          ],
+          "ok": true,
+          "sec": 3.69,
+          "detail": "Success"
+        },
+        {
+          "apk": "space.celestia.mobilecelestia_727.apk",
+          "sizeMB": 433.71,
+          "abis": [
+            "x86_64",
+            "arm64-v8a",
+            "armeabi-v7a"
+          ],
+          "ok": true,
+          "sec": 3.23,
+          "detail": "Success"
+        }
+      ]
+    },
+    "multi": {
+      "value": 3,
+      "threshold": ">= 2窗口",
+      "pass": true,
+      "count": 3,
+      "titles": [
+        "org.fdroid.fdroid — apk-relay",
+        "org.schabi.newpipe — apk-relay",
+        "org.videolan.vlc — apk-relay"
+      ],
+      "displayIds": [
+        3,
+        4,
+        5
+      ],
+      "uniqueDisplays": true,
+      "aliveAtStart": [
+        true,
+        true,
+        true
+      ],
+      "aliveAtEnd": [
+        true,
+        true,
+        true
+      ],
+      "visibleAtStart": [
+        "org.fdroid.fdroid — apk-relay",
+        "org.schabi.newpipe — apk-relay",
+        "org.videolan.vlc — apk-relay"
+      ],
+      "visibleAfter": [
+        "org.fdroid.fdroid — apk-relay",
+        "org.schabi.newpipe — apk-relay",
+        "org.videolan.vlc — apk-relay"
+      ],
+      "sustainedSec": 10,
+      "architecture": "N 个 scrcpy 进程 + N 个 overlay display（每进程独立 H.264 流）",
+      "yumeChanSingleProcess": "未采用：原生 scrcpy 已满足多窗口并行，引入第三方库收益不足"
+    },
+    "reaper": {
+      "value": 10,
+      "threshold": "= 10min",
+      "pass": true,
+      "configuredIdleMinutes": 1,
+      "runtimeOnlineBefore": true,
+      "runtimeOnlineAfter": false,
+      "reaperState": {
+        "pid": 8592,
+        "mode": "daemon",
+        "startedAt": "2026-12-27T07:41:59.037Z",
+        "lastTick": "2026-12-27T15:00:41.124Z",
+        "idleSec": 0,
+        "idleMinutes": 1,
+        "bridgeEnabled": true,
+        "activeWindows": 0,
+        "windowTitles": [],
+        "savedWindows": [],
+        "runtimeSerial": null,
+        "bridged": null,
+        "reaped": false
+      },
+      "note": "以 1 分钟空闲加速验证 10 分钟默认策略的同一回收路径；测完恢复 10 分钟"
+    }
+  },
+  "verdict": {
+    "cold": "FAIL",
+    "warm": "FAIL",
+    "install50": "PASS",
+    "fps2d": "PASS",
+    "memory": "PASS",
+    "success": "PASS",
+    "multi": "PASS",
+    "reaper": "PASS"
+  }
+}

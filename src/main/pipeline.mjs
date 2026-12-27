@@ -12,6 +12,7 @@ import { registerShortcut } from './shell/shortcuts.mjs';
 import { windowArgsFor, TITLE_SUFFIX, restoreWindowGeometry, rememberWindows } from './shell/window-memory.mjs';
 import { ensureOverlays, DisplayAllocator } from './display/manager.mjs';
 import { ensureDaemon, daemonHealthy, restartDaemon } from './daemon/reaper.mjs';
+import { LAUNCH_LOCK_FILE, writeJson } from './shell/paths.mjs';
 
 export { TITLE_SUFFIX };
 
@@ -29,6 +30,10 @@ export async function prepareApk(apkPath, opts = {}) {
 
   const resolved = path.resolve(apkPath);
   if (!fs.existsSync(resolved)) throw new Error(`APK 不存在: ${resolved}`);
+
+  // Tell the idle reaper a launch is in progress so it does not clear overlay
+  // displays while a multi-window batch is allocating slots.
+  try { writeJson(LAUNCH_LOCK_FILE, { at: Date.now(), pid: process.pid }); } catch {}
 
   log('=== [1/6] 解析 APK ===');
   const info = inspectApk(resolved);
@@ -78,9 +83,21 @@ export async function prepareApk(apkPath, opts = {}) {
   } catch (e) { log(`  [warn] 守护进程未启动: ${e.message}`); }
 
   log('\n=== [4/6] 安装 ===');
-  const install = adb.install(resolved, serial);
-  if (!/Success/i.test(install.text)) throw new Error(`安装失败:\n${install.text}`);
-  log('  adb install: Success');
+  // M6: skip redundant streamed install when the exact same versionCode is
+  // already on device (~1.9s saved per launch, less flash wear).
+  const pkgDump = adb.shell(`dumpsys package ${info.package}`, { serial, timeout: 30000 }).stdout;
+  const vm = /versionCode=(\d+)/.exec(pkgDump);
+  const installedVersion = vm ? Number(vm[1]) : null;
+  let sameVersion = !opts.forceInstall && installedVersion !== null
+    && info.versionCode !== null && info.versionCode !== undefined
+    && installedVersion === Number(info.versionCode);
+  if (sameVersion) {
+    log(`  adb install: 跳过（已安装同版本 versionCode=${installedVersion}）`);
+  } else {
+    const install = adb.install(resolved, serial);
+    if (!/Success/i.test(install.text)) throw new Error(`安装失败:\n${install.text}`);
+    log('  adb install: Success');
+  }
 
   if (info.forceAot) {
     log('\n=== [4b/6] 强制 AOT 编译（arm64 必需） ===');
@@ -125,13 +142,25 @@ export async function prepareApk(apkPath, opts = {}) {
   // Force-stop first: am start --display otherwise reuses the existing top activity
   // on its old display and silently ignores the new display id.
   adb.shell(`am force-stop ${info.package}`, { serial });
-  let started = null;
-  const seen = new Set();
-  for (const comp of candidates) {
-    if (!comp || seen.has(comp)) continue;
-    seen.add(comp);
-    const r = adb.shell(`am start -W ${displayArgs.join(' ')} -n ${comp}`, { serial, timeout: 45000 });
-    if (!/Error|Exception|not found/i.test(r.text)) { started = comp; break; }
+  const tryStart = () => {
+    const seen = new Set();
+    for (const comp of candidates) {
+      if (!comp || seen.has(comp)) continue;
+      seen.add(comp);
+      const r = adb.shell(`am start -W ${displayArgs.join(' ')} -n ${comp}`, { serial, timeout: 45000 });
+      if (!/Error|Exception|not found/i.test(r.text)) return comp;
+    }
+    return null;
+  };
+  let started = tryStart();
+  if (!started && sameVersion) {
+    // Cached version can be stale (e.g. different signing key / corrupted install).
+    // Fall back to a real install and retry once before giving up.
+    log('  [warn] 同版本缓存启动失败，回退重新安装');
+    const install = adb.install(resolved, serial);
+    if (!/Success/i.test(install.text)) throw new Error(`安装失败:\n${install.text}`);
+    sameVersion = false;
+    started = tryStart();
   }
   if (!started) throw new Error(`所有启动入口均失败:\n${candidates.join('\n')}`);
   log(`  已启动: ${started}${displayArgs.length ? ` (${displayArgs.join(' ')})` : ''}`);
